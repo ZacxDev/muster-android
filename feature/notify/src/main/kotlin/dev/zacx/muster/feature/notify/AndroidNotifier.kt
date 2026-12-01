@@ -32,7 +32,12 @@ import dev.zacx.muster.core.model.PayloadV2
  *   step-up key). Everything else is VISIBILITY_PRIVATE with a public version
  *   of the same lines.
  * - An ask's buttons ([AskPush.buttons]) are PendingIntents from [action],
- *   which the app module points straight at the step-up activity.
+ *   which the app module points straight at the step-up activity. A
+ *   connector request's Approve and Deny are drawn the same way, and its
+ *   notification is VISIBILITY_PUBLIC like an ask's, so the buttons show on
+ *   the lock screen too (a tap still needs the unlock and the step-up key).
+ *   Its lines are muster's WHO and WHERE (the agent, the connector and its
+ *   reason), the same lines its public version showed before.
  * - One notification per tag: a later push with the same tag replaces it, and
  *   a `resolved` withdrawal cancels it by tag, as the web worker does. A
  *   re-push marked `update` replaces it WITHOUT alerting again

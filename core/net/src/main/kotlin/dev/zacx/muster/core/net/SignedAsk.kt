@@ -4,11 +4,23 @@ import dev.zacx.muster.core.model.ActionId
 import dev.zacx.muster.core.model.AskOutcome
 import java.util.Base64
 
-/** One tapped ask action: [answer] is the exact text an answer sends, null for a dismiss. */
+/**
+ * One tapped signed action: an ask's, or a connector request's Approve or
+ * Deny. [answer] is the exact text an answer sends; null for a dismiss and a
+ * connector decision, which carry none.
+ */
 data class AskRequest(val action: ActionId, val target: String, val answer: String?) {
     init {
-        require(action == ActionId.ASK_ANSWER || action == ActionId.ASK_DISMISS) { "not an ask action" }
-        require((action == ActionId.ASK_ANSWER) == (answer != null)) { "an answer carries its text; a dismiss none" }
+        require(action in SIGNED) { "not a signed action muster routes" }
+        require((action == ActionId.ASK_ANSWER) == (answer != null)) { "an answer carries its text; a dismiss or a decision none" }
+    }
+
+    /** A connector request's Approve or Deny (not an ask's action). */
+    val isConnector: Boolean get() = action == ActionId.CONNECTOR_APPROVE || action == ActionId.CONNECTOR_DENY
+
+    companion object {
+        /** The signed actions muster routes: an ask's two, and a connector request's two. */
+        val SIGNED = setOf(ActionId.ASK_ANSWER, ActionId.ASK_DISMISS, ActionId.CONNECTOR_APPROVE, ActionId.CONNECTOR_DENY)
     }
 
     /** The answer's hash as the challenge binds it, or null for a dismiss. */
@@ -47,13 +59,13 @@ class SignedAsk(private val api: DeviceApi, private val token: String) {
                 if (c.message != ours) return Prepared.Refused(AskOutcome.Failed(BUG))
                 Prepared.Ready(c.nonce, ours.toByteArray(Charsets.UTF_8), c.confirms?.takeIf { it.isNotBlank() })
             }
-            else -> Prepared.Refused(outcomeOf(r))
+            else -> Prepared.Refused(outcomeOf(r, req.isConnector))
         }
     }
 
     fun send(req: AskRequest, nonce: String, signatureDer: ByteArray): AskOutcome {
         val sig = Base64.getEncoder().encodeToString(signatureDer)
-        return outcomeOf(api.askAction(token, req.action, req.target, nonce, sig, req.answer))
+        return outcomeOf(api.askAction(token, req.action, req.target, nonce, sig, req.answer), req.isConnector)
     }
 
     companion object {
@@ -68,21 +80,29 @@ class SignedAsk(private val api: DeviceApi, private val token: String) {
         const val REVOKED = "Not sent: muster no longer accepts this phone. Pair it again in Phone settings."
         const val UNREACHABLE = "Not sent: muster could not be reached. Tap the button again."
 
+        /** A connector request's own [AskOutcome.Gone] sentences. */
+        const val REQUEST_NOT_FOUND = "This connector request is no longer there."
+        const val REQUEST_DECIDED = "This connector request was already decided."
+
         /**
          * muster's refusal table (docs/design/android.md, "The signed ask
          * actions, as built", 5. Refusals), as the notification says it.
          * The challenge is spent before it is judged, so every retry asks
-         * for a new one; a tap always does.
+         * for a new one; a tap always does. [connector]: a connector
+         * request's action ("The signed connector actions, as built"), whose
+         * gone-states say "request", and whose `not_approvable` carries
+         * muster's reason.
          */
-        fun outcomeOf(r: DeviceApi.Result<*>): AskOutcome = when (r) {
+        fun outcomeOf(r: DeviceApi.Result<*>, connector: Boolean = false): AskOutcome = when (r) {
             is DeviceApi.Result.Ok -> AskOutcome.Done
             DeviceApi.Result.Revoked -> AskOutcome.Failed(REVOKED)
             is DeviceApi.Result.Failed -> when (r.code) {
                 "challenge_invalid", "challenge_used", "challenge_expired" -> AskOutcome.Failed(RETRY)
                 "bad_signature", "key_not_allowed" -> AskOutcome.Failed(REPAIR)
                 "no_stepup_key" -> AskOutcome.Failed(READ_ONLY)
-                "not_found" -> AskOutcome.Gone(NOT_FOUND)
-                "not_open" -> AskOutcome.Gone(NOT_OPEN)
+                "not_found" -> AskOutcome.Gone(if (connector) REQUEST_NOT_FOUND else NOT_FOUND)
+                "not_open" -> AskOutcome.Gone(if (connector) REQUEST_DECIDED else NOT_OPEN)
+                "not_approvable" -> AskOutcome.Gone("Not approved: ${r.message}")
                 "invalid_answer" -> AskOutcome.Failed("Not sent: muster refused the answer (${r.message}).")
                 "bad_request" -> AskOutcome.Failed("Not sent: muster refused the request (${r.message}).")
                 "failed" -> AskOutcome.Failed("Not sent: muster could not record it. Try again later.")

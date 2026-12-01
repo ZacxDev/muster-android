@@ -259,21 +259,22 @@ class DeviceApi(
     private data class ActionRequest(val nonce: String, val signature: String, val answer: String? = null)
 
     /**
-     * The signed ask action: `POST` [action]'s fixed route
-     * ([ActionId.route], `{id}` = [target]) with the challenge's nonce, the
-     * base64 DER signature and, for an answer, the exact answer text.
+     * The signed action (an ask's, or a connector request's Approve or
+     * Deny): `POST` [action]'s fixed route ([ActionId.route], `{id}` =
+     * [target]) with the challenge's nonce, the base64 DER signature and,
+     * for an answer, the exact answer text.
      */
     fun askAction(token: String, action: ActionId, target: String, nonce: String, signature: String, answer: String?): Result<Unit> {
         requireSignedAsk(action, target)
-        require((action == ActionId.ASK_ANSWER) == (answer != null)) { "an answer carries its text; a dismiss none" }
+        require((action == ActionId.ASK_ANSWER) == (answer != null)) { "an answer carries its text; a dismiss or a decision none" }
         val body = json.encodeToString(ActionRequest.serializer(), ActionRequest(nonce, signature, answer))
         val path = action.route.removePrefix("/").replace("{id}", target)
         return call(token, Request.Builder().url(url(path)).post(body.toRequestBody(JSON))) { }
     }
 
     private fun requireSignedAsk(action: ActionId, target: String) {
-        require(action == ActionId.ASK_ANSWER || action == ActionId.ASK_DISMISS) { "muster routes only the ask's signed actions" }
-        require(ASK_TARGET.matches(target)) { "an ask's id: decimal, no leading zeros" }
+        require(action in AskRequest.SIGNED) { "muster routes only the ask's and the connector request's signed actions" }
+        require(ASK_TARGET.matches(target)) { "an ask's or a request's id: decimal, no leading zeros" }
     }
 
     private fun <T> call(token: String, b: Request.Builder, parse: (String) -> T): Result<T> {

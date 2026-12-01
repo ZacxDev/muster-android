@@ -121,6 +121,50 @@ class StepUpIntentTest {
         assertEquals("Confirm", plain.description)
     }
 
+    /**
+     * A connector request's Approve and Deny ride the same PendingIntent
+     * straight to the step-up activity, and come back as their own signed
+     * request with no text.
+     */
+    @Test
+    fun aConnectorDecisionIsATapWithNoText() {
+        val approve = AskAction(ActionId.CONNECTOR_APPROVE, "17", "Approve", null, AskAction.Kind.DECISION)
+        val deny = AskAction(ActionId.CONNECTOR_DENY, "17", "Deny", null, AskAction.Kind.DECISION)
+        val p0 = shadowOf(StepUpActivity.pendingIntent(app, "t1", "connector-17", 0, "Connector request: worker-7", "/connectors#connector-request-17", approve))
+        val p1 = shadowOf(StepUpActivity.pendingIntent(app, "t1", "connector-17", 1, "Connector request: worker-7", "/connectors#connector-request-17", deny))
+        assertTrue(p0.isActivityIntent)
+        assertEquals(ComponentName(app, StepUpActivity::class.java), p0.savedIntent.component)
+        assertEquals(
+            StepUpActivity.Tap("t1", "connector-17", "Connector request: worker-7", "/connectors#connector-request-17", AskRequest(ActionId.CONNECTOR_APPROVE, "17", null)),
+            StepUpActivity.Tap.from(p0.savedIntent),
+        )
+        assertEquals(AskRequest(ActionId.CONNECTOR_DENY, "17", null), StepUpActivity.Tap.from(p1.savedIntent)!!.request)
+        // A decision tap that somehow carries text is refused, never sent.
+        assertNull(StepUpActivity.Tap.from(p0.savedIntent.cloneFilter().apply { putExtras(p0.savedIntent); putExtra(StepUpActivity.EXTRA_ANSWER, "yes") }))
+    }
+
+    /**
+     * The prompt names the decision, and shows who asks for which connector
+     * (muster's `confirms`) — never a card's "Answer … to this request?"
+     * title, even though `confirms` is present.
+     */
+    @Test
+    fun aConnectorDecisionsPromptNamesTheDecision() {
+        val request = "worker-7 asks for connector github: to open the release PR"
+        val ready = SignedAsk.Prepared.Ready("mdc_x", byteArrayOf(1), request)
+        val tap = StepUpActivity.Tap("t1", "connector-17", "Connector request: worker-7", null, AskRequest(ActionId.CONNECTOR_APPROVE, "17", null))
+        val info = StepUpActivity.promptInfo(tap, ready, keyTakesPin = false, cancel = "Cancel")
+        assertEquals("Approve this connector request?", info.title)
+        assertEquals(request, info.description)
+        assertEquals("Connector request: worker-7", info.subtitle)
+        assertTrue(info.isConfirmationRequired)
+        val deny = tap.copy(request = AskRequest(ActionId.CONNECTOR_DENY, "17", null))
+        assertEquals("Deny this connector request?", StepUpActivity.promptInfo(deny, ready, false, "Cancel").title)
+        // Without muster's text: a plain sentence of the decision.
+        assertEquals("Approve the agent's connector request.", StepUpActivity.promptDescription(tap.request, null))
+        assertEquals("Deny the agent's connector request.", StepUpActivity.promptDescription(deny.request, null))
+    }
+
     /** A long card is cut to 1,000 characters with a visible marker, never inside a surrogate pair. */
     @Test
     fun aLongCardIsCutVisibly() {

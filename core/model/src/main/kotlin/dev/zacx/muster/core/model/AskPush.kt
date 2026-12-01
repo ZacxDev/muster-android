@@ -9,7 +9,9 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
 
 /**
- * An attention ask's signed actions, as payload v2 carries them (muster
+ * A notification's signed actions: an attention ask's, or a connector
+ * request's Approve and Deny ([ConnectorPushParser]). An ask's, as payload v2
+ * carries them (muster
  * docs/design/android.md, "The signed ask actions, as built"):
  *
  *     "ask": {"id": 41, "options": ["ship it", "wait"], "suggestions": ["…"]},
@@ -29,7 +31,7 @@ import kotlinx.serialization.json.longOrNull
  * for it.
  */
 data class AskPush(
-    /** The ask's id: the route's `{id}`. */
+    /** The ask's (or the connector request's) id: the route's `{id}`. */
     val id: Long,
     val actions: List<AskAction>,
 ) {
@@ -44,8 +46,13 @@ data class AskPush(
      * option count (the operator's decision): it stays in the notification's
      * text and on the ask's page, where a tap on the notification leads. So a
      * free-text ask with no options gets Dismiss alone.
+     *
+     * A connector request's buttons are its decisions (Approve, Deny), in
+     * muster's order.
      */
     fun buttons(): List<AskAction> {
+        val decisions = actions.filter { it.kind == AskAction.Kind.DECISION }
+        if (decisions.isNotEmpty()) return decisions.take(MAX_BUTTONS)
         val dismiss = actions.filter { it.kind == AskAction.Kind.DISMISS }.take(1)
         val options = actions.filter { it.kind == AskAction.Kind.OPTION }
         return options.take(MAX_BUTTONS - dismiss.size) + dismiss
@@ -69,7 +76,7 @@ data class AskPush(
     }
 }
 
-/** One resolved action. [answer] is the exact text an answer sends; null for Dismiss. */
+/** One resolved action. [answer] is the exact text an answer sends; null for Dismiss and a decision. */
 data class AskAction(
     val action: ActionId,
     val target: String,
@@ -77,7 +84,8 @@ data class AskAction(
     val answer: String?,
     val kind: Kind,
 ) {
-    enum class Kind { OPTION, SUGGESTION, DISMISS }
+    /** [DECISION]: a connector request's Approve or Deny (no text). */
+    enum class Kind { OPTION, SUGGESTION, DISMISS, DECISION }
 }
 
 /** What the notification shows after a tap. */
