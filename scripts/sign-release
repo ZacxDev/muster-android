@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# sign-release: sign an UNSIGNED release APK offline, on the machine that
-# holds the release key (muster docs/design/android.md, "Release pipeline",
-# step 3). Never run in CI: CI never holds the release key.
+# sign-release: sign an UNSIGNED release APK on the machine that holds the
+# release key (muster docs/design/android.md, "Release pipeline", step 3):
+# the homelab Tekton release pipeline's signing step (RELEASING.md), or by hand
+# as its fallback. Never in GitHub Actions: Actions never holds the release key.
 #
 #   scripts/sign-release <unsigned.apk> <keystore> <key-alias> <expected-cert-sha256> [out.apk]
 #
