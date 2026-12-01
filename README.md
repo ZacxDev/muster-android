@@ -474,12 +474,13 @@ pinned by commit SHA.
   operator generates it **offline** with `keytool`, keeps it offline, and
   keeps an encrypted backup in a second place. Losing it means no update can
   ever be installed over the app.
-- **CI never holds the release key.** Releases are signed offline with
-  `scripts/sign-release <unsigned.apk> <keystore> <alias> <cert-sha256>`:
-  zipalign, `apksigner` with the v2 and v3 schemes, then it refuses the
-  output unless both verify and the certificate's SHA-256 is the recorded
-  one. `APK_SHA256=<hex>` also checks the unsigned APK first. The publishing
-  script arrives with the update channel in Phase 5.
+- **GitHub Actions never holds the release key.** Releases are built,
+  signed and published by the homelab Tekton pipeline on a tag push (see
+  [RELEASING.md](RELEASING.md)); the key is mounted only into its signing
+  step. Signing is `scripts/sign-release <unsigned.apk> <keystore> <alias>
+  <cert-sha256>`: zipalign, `apksigner` with the v2 and v3 schemes, then it
+  refuses the output unless both verify and the certificate's SHA-256 is the
+  recorded one. `APK_SHA256=<hex>` also checks the unsigned APK first.
 - `.gitignore` refuses every keystore and signing file (`*.jks`,
   `*.keystore`, `*.p12`, `*.pk8`, `keystore.properties`, …). Do not force-add
   one.
