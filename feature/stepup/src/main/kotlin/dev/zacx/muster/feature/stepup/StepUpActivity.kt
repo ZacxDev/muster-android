@@ -116,7 +116,8 @@ internal interface StepUpSeams {
 /**
  * The invisible step-up activity (muster docs/design/android.md, "A gated
  * action, step by step"; validated by Phase 0 spikes S3 and S4). A button on
- * an ask's notification starts it straight from `PendingIntent.getActivity`
+ * an ask's notification, or a connector request's Approve or Deny, starts it
+ * straight from `PendingIntent.getActivity`
  * (a receiver trampoline is blocked silently on targetSdk 31+, Phase 0 S3):
  *
  * 1. Locked: `requestDismissKeyguard()` first, and go on only in
@@ -430,9 +431,12 @@ class StepUpActivity : FragmentActivity() {
          * The prompt's title: what the tap does. For a step-up confirmation
          * card ([confirms], muster's text for it from the challenge) it names
          * the exact answer and that it decides a request:
-         * `Answer "Confirm" to this request?`.
+         * `Answer "Confirm" to this request?`. A connector request's Approve or
+         * Deny names its decision.
          */
         fun promptTitle(r: AskRequest, confirms: String? = null): String = when {
+            r.action == ActionId.CONNECTOR_APPROVE -> "Approve this connector request?"
+            r.action == ActionId.CONNECTOR_DENY -> "Deny this connector request?"
             confirms != null && r.action == ActionId.ASK_DISMISS -> "Dismiss this request?"
             confirms != null -> "Answer \"${r.answer}\" to this request?"
             r.action == ActionId.ASK_DISMISS -> "Dismiss this question?"
@@ -444,10 +448,17 @@ class StepUpActivity : FragmentActivity() {
          * means something only if the user sees it). For a step-up
          * confirmation card, WHAT the answer decides: the card's own text as
          * muster handed it with the challenge (the title names the answer),
-         * cut to [MAX_CARD] characters with a visible marker ([CARD_CUT]).
+         * cut to [MAX_CARD] characters with a visible marker ([CARD_CUT]). For a
+         * connector request, who asks for which connector and why (muster's
+         * `confirms` with the challenge), or, without it, a plain sentence of
+         * the decision (the notification's title is the prompt's subtitle).
          */
         fun promptDescription(r: AskRequest, confirms: String? = null): String =
-            confirms?.let { cutCard(it) } ?: r.answer ?: "Dismiss without answering."
+            confirms?.let { cutCard(it) } ?: r.answer ?: when (r.action) {
+                ActionId.CONNECTOR_APPROVE -> "Approve the agent's connector request."
+                ActionId.CONNECTOR_DENY -> "Deny the agent's connector request."
+                else -> "Dismiss without answering."
+            }
 
         /** The most of a card's text the prompt shows (muster docs/mirroring.md says so). */
         const val MAX_CARD = 1000

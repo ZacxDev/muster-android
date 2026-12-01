@@ -11,6 +11,7 @@ import mockwebserver3.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -208,6 +209,95 @@ class SignedAskTest {
         // A challenge refused before anything is signed is shown the same way.
         server.enqueue(json(401, """{"error":"expired","code":"challenge_expired"}"""))
         assertEquals(SignedAsk.Prepared.Refused(AskOutcome.Failed(SignedAsk.RETRY)), signed.prepare(req))
+    }
+
+    // --- a connector request's Approve and Deny ("The signed connector actions, as built") ---
+
+    /** Literal, digest and length computed outside this code (`printf … | sha256sum`, `wc -c`). */
+    private val approveMessage = "muster-device-action-v1\n" +
+        "mdc_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n" +
+        "connector_approve\n" +
+        "17\n"
+
+    @Test
+    fun theConnectorMessagesEndWithAnEmptyLine() {
+        val approve = DeviceActionMessage.bytes(nonce, ActionId.CONNECTOR_APPROVE, "17", null)
+        assertEquals(approveMessage, String(approve, Charsets.UTF_8))
+        assertEquals(93, approve.size)
+        assertEquals("4c2df5689b9de4695ebca8afef87774d30b853495c1ab7f632eb0f53f767e328", sha256(approve))
+        val deny = DeviceActionMessage.bytes(nonce, ActionId.CONNECTOR_DENY, "17", null)
+        assertEquals(90, deny.size)
+        assertEquals("a17754ad7d68107d0f8c3268cae0a94d87bd0ed06b5b6cf7bf286e23ce8d3063", sha256(deny))
+    }
+
+    /**
+     * Approve: a challenge with NO text_sha256, the request's text handed back
+     * for the prompt (never signed), then {nonce, signature} — no answer — to
+     * the request's fixed approve route.
+     */
+    @Test
+    fun anApproveIsSignedAndPostedToTheRequestsRoute() {
+        val pair = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+        val req = AskRequest(ActionId.CONNECTOR_APPROVE, "17", null)
+        val confirms = "worker-7 asks for connector github: to open the release PR"
+        server.enqueue(json(200, """{"nonce":"$nonce","expires_in":120,"message":${JsonPrimitive(approveMessage)},"confirms":${JsonPrimitive(confirms)}}"""))
+        server.enqueue(json(200, """{"ok":true,"id":17,"status":"approved","shared":0}"""))
+
+        val ready = signed.prepare(req) as SignedAsk.Prepared.Ready
+        val c = server.takeRequest()
+        assertEquals("/api/device/challenge", c.url.encodedPath)
+        assertEquals(
+            mapOf("action" to "connector_approve", "target" to "17"),
+            Json.parseToJsonElement(c.body!!.utf8()).jsonObject.mapValues { it.value.jsonPrimitive.content },
+        )
+        assertArrayEquals(approveMessage.toByteArray(Charsets.UTF_8), ready.message)
+        assertEquals(confirms, ready.confirms)
+
+        val der = Signature.getInstance("SHA256withECDSA").run { initSign(pair.private); update(ready.message); sign() }
+        assertEquals(AskOutcome.Done, signed.send(req, ready.nonce, der))
+        val a = server.takeRequest()
+        assertEquals("POST", a.method)
+        assertEquals("/api/device/actions/connectors/requests/17/approve", a.url.encodedPath)
+        assertEquals("Bearer $token", a.headers["Authorization"])
+        val body = Json.parseToJsonElement(a.body!!.utf8()).jsonObject.mapValues { it.value.jsonPrimitive.content }
+        assertEquals(setOf("nonce", "signature"), body.keys)
+        val sent = Base64.getDecoder().decode(body["signature"])
+        assertTrue(Signature.getInstance("SHA256withECDSA").run { initVerify(pair.public); update(approveMessage.toByteArray()); verify(sent) })
+    }
+
+    @Test
+    fun aDenyGoesToTheDenyRoute() {
+        val req = AskRequest(ActionId.CONNECTOR_DENY, "17", null)
+        server.enqueue(json(200, """{"ok":true,"id":17,"status":"denied","shared":0}"""))
+        assertEquals(AskOutcome.Done, signed.send(req, nonce, byteArrayOf(1)))
+        assertEquals("/api/device/actions/connectors/requests/17/deny", server.takeRequest().url.encodedPath)
+    }
+
+    /** A connector request's gone-states say "request", and not_approvable carries muster's reason. */
+    @Test
+    fun aConnectorRequestsRefusalsSayRequest() {
+        val req = AskRequest(ActionId.CONNECTOR_APPROVE, "17", null)
+        fun send(code: Int, body: String): AskOutcome {
+            server.enqueue(json(code, body))
+            return signed.send(req, nonce, byteArrayOf(1))
+        }
+        assertEquals(AskOutcome.Gone(SignedAsk.REQUEST_NOT_FOUND), send(404, """{"error":"no such connector request among yours","code":"not_found"}"""))
+        assertEquals(AskOutcome.Gone(SignedAsk.REQUEST_DECIDED), send(409, """{"error":"that request was already decided","code":"not_open"}"""))
+        assertEquals(
+            AskOutcome.Gone("Not approved: connector github does not exist; enter a credential for it instead"),
+            send(409, """{"error":"connector github does not exist; enter a credential for it instead","code":"not_approvable"}"""),
+        )
+        assertEquals(AskOutcome.Failed(SignedAsk.REPAIR), send(401, """{"error":"bad","code":"bad_signature"}"""))
+        // Control: an ask's not_found still says "question".
+        server.enqueue(json(404, """{"error":"no such question","code":"not_found"}"""))
+        assertEquals(AskOutcome.Gone(SignedAsk.NOT_FOUND), signed.send(AskRequest(ActionId.ASK_DISMISS, "41", null), nonce, byteArrayOf(1)))
+    }
+
+    /** A decision carries no text, and only the four routed ids make a request. */
+    @Test
+    fun aConnectorRequestCarriesNoText() {
+        assertThrows(IllegalArgumentException::class.java) { AskRequest(ActionId.CONNECTOR_APPROVE, "17", "yes") }
+        assertThrows(IllegalArgumentException::class.java) { AskRequest(ActionId.QUEUE_SEND_NOW, "17", null) }
     }
 
     @Test

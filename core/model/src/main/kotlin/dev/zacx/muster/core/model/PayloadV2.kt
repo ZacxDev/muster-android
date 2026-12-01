@@ -24,7 +24,8 @@ import java.nio.charset.CodingErrorAction
  *
  * The app reads `v`, `type`, `id`, `tag`, `title`, `body`, `url`, and for an
  * `attention` ask `ask`, `actions` and `update` (muster docs/design/android.md,
- * "The signed ask actions, as built"). `conv` and `state` are not sent yet; a
+ * "The signed ask actions, as built"); for a `connector` request its
+ * `actions` (Approve and Deny: "The signed connector actions, as built"). `conv` and `state` are not sent yet; a
  * field the app does not know is ignored, never acted on.
  */
 data class PayloadV2(
@@ -35,7 +36,7 @@ data class PayloadV2(
     val body: String,
     /** A path on the muster origin ("/tasks/42"), or null. Never a full URL. */
     val path: String?,
-    /** An attention ask's chips and signed actions, or null (no buttons). */
+    /** An attention ask's chips and signed actions, or a connector request's Approve and Deny; null: no buttons. */
     val ask: AskPush? = null,
     /**
      * `update: true`: a re-push of a notification already shown under the
@@ -131,7 +132,11 @@ object PayloadV2Parser {
                 val title = cut(str(obj, "title").orEmpty(), PayloadV2.MAX_TITLE)
                 val body = cut(str(obj, "body").orEmpty(), PayloadV2.MAX_BODY)
                 if (title.isBlank()) return Push.Rejected("no title")
-                val ask = if (type == AskPush.TYPE) AskPushParser.parse(obj["ask"], obj["actions"]) else null
+                val ask = when (type) {
+                    AskPush.TYPE -> AskPushParser.parse(obj["ask"], obj["actions"])
+                    ConnectorPushParser.TYPE -> ConnectorPushParser.parse(id, obj["actions"])
+                    else -> null
+                }
                 Push.Show(PayloadV2(type, id, tag, title, body, MusterPath.parse(str(obj, "url")), ask, update))
             }
         }

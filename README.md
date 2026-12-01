@@ -143,7 +143,15 @@ results are in [`docs/phase0-results.md`](docs/phase0-results.md).
   one tap: its challenge carries the card's own text (`confirms`), and the
   prompt's title names the answer (`Answer "Confirm" to this request?`) and
   its description is that text, cut to 1,000 characters with a visible marker.
-  The text is shown, never signed. The app builds the signed message itself and refuses a challenge whose
+  The text is shown, never signed. A **connector request** (an agent asking
+  for a connector such as `github`) gets **Approve** and **Deny** the same
+  way (`connector_approve` / `connector_deny`, no text): the prompt is titled
+  "Approve this connector request?" or "Deny this connector request?" and its
+  description is muster's `confirms` (who asks for which connector, and why);
+  the signed action is the Connectors tab's own decision. Its notification is
+  `VISIBILITY_PUBLIC` like an ask's. A connector push without `actions` (an
+  older muster, or a team's request) is the plain notification it was.
+  The app builds the signed message itself and refuses a challenge whose
   message differs. A refusal (an expired challenge, a 4xx, no network) is
   written into the notification, buttons kept so the user can tap again; a
   question already answered or gone loses its buttons and says so; a sent one

@@ -13,8 +13,9 @@ package dev.zacx.muster.core.model
  * ask.
  *
  * `{id}` / `{name}` are filled from the action's target. For an ask the
- * target must be the ask's own id in the same push (AskPushParser), checked
- * again as a decimal id before any request (DeviceApi).
+ * target must be the ask's own id in the same push (AskPushParser), and for a
+ * connector request the push's own `id` (ConnectorPushParser), checked again
+ * as a decimal id before any request (DeviceApi).
  */
 enum class ActionId(val wire: String, val route: String) {
     QUEUE_SEND_NOW("queue_send_now", "/api/device/actions/send-queue/{id}/send-now"),
@@ -24,7 +25,9 @@ enum class ActionId(val wire: String, val route: String) {
     ASK_DISMISS("ask_dismiss", "/api/device/actions/attention/asks/{id}/cancel"),
     DRAFT_APPROVE("draft_approve", "/api/device/actions/plugins/drafts/{id}/approve"),
     DRAFT_REJECT("draft_reject", "/api/device/actions/plugins/drafts/{id}/reject"),
-    AGENT_SEND("agent_send", "/api/device/actions/agents/{name}/send");
+    AGENT_SEND("agent_send", "/api/device/actions/agents/{name}/send"),
+    CONNECTOR_APPROVE("connector_approve", "/api/device/actions/connectors/requests/{id}/approve"),
+    CONNECTOR_DENY("connector_deny", "/api/device/actions/connectors/requests/{id}/deny");
 
     companion object {
         /** Unknown ids are dropped, never guessed at. */
