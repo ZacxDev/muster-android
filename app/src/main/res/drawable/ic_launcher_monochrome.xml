@@ -1,33 +1,41 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Themed-icon layer (Android 13+): only the alpha is used, so this is
-     muster's monochrome badge (muster web/icon-src/badge.svg, viewBox 192)
-     with each check cut out of its disc (evenOdd), not the colour marks.
-     Scaled by 0.32 about the glyph's centre (102.5, 95): the farthest point
-     is ~91 units out, so ~29dp, inside the 33dp safe-zone radius. -->
+     muster's mark as one silhouette.
+
+     Source: muster web/icon-src/mark-mono-white.svg (the pack's mark, all
+     #FFFFFF). The paths are the pack's own; each <circle> is two arcs of the
+     same centre and radius, and the ring keeps its stroke, so it stays
+     hollow (the second "n"'s right leg ends at y 52, where the ring's
+     inner edge begins).
+
+     Transform: the foreground's, x' = 0.56 x + 26, y' = 0.56 y + 33.28, so
+     the farthest point is 56.72 x 0.56 = 31.76dp from the centre, inside the
+     33dp safe-zone radius (see ic_launcher_foreground.xml). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
     <group
-        android:scaleX="0.32"
-        android:scaleY="0.32"
-        android:translateX="21.2"
-        android:translateY="23.6">
+        android:scaleX="0.56"
+        android:scaleY="0.56"
+        android:translateX="26"
+        android:translateY="33.28">
         <path
             android:fillColor="#FFFFFFFF"
-            android:fillType="evenOdd"
-            android:pathData="M29,48a26,26 0 1,0 52,0a26,26 0 1,0 -52,0ZM38.82,50.68L47.82,59.68A4.5,4.5 0 0,0 54.27,59.59L71.27,41.59A4.5,4.5 0 0,0 64.73,35.41L50.91,50.04L45.18,44.32A4.5,4.5 0 0,0 38.82,50.68Z" />
+            android:pathData="M8 60 L8 0 L20 0 L20 3.2154 A24 24 0 0 1 56 24 L44 24 A12 12 0 0 0 20 24 L20 60 Z" />
         <path
             android:fillColor="#FFFFFFFF"
-            android:fillType="evenOdd"
-            android:pathData="M29,98a26,26 0 1,0 52,0a26,26 0 1,0 -52,0ZM38.82,100.68L47.82,109.68A4.5,4.5 0 0,0 54.27,109.59L71.27,91.59A4.5,4.5 0 0,0 64.73,85.41L50.91,100.04L45.18,94.32A4.5,4.5 0 0,0 38.82,100.68Z" />
+            android:pathData="M0,60a14,14 0 1,0 28,0a14,14 0 1,0 -28,0Z" />
         <path
             android:fillColor="#FFFFFFFF"
-            android:fillType="evenOdd"
-            android:pathData="M30,148a25,25 0 1,0 50,0a25,25 0 1,0 -50,0ZM40,148a15,15 0 1,0 30,0a15,15 0 1,0 -30,0Z" />
+            android:pathData="M44 60 L44 24 A24 24 0 0 1 92 24 L92 52 L80 52 L80 24 A12 12 0 0 0 56 24 L56 60 Z" />
+        <path
+            android:pathData="M75,60a11,11 0 1,0 22,0a11,11 0 1,0 -22,0Z"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="6" />
         <path
             android:fillColor="#FFFFFFFF"
-            android:pathData="M106,38h60a10,10 0 0,1 0,20h-60a10,10 0 0,1 0,-20ZM106,88h44a10,10 0 0,1 0,20h-44a10,10 0 0,1 0,-20ZM106,138h28a10,10 0 0,1 0,20h-28a10,10 0 0,1 0,-20Z" />
+            android:pathData="M36,60a14,14 0 1,0 28,0a14,14 0 1,0 -28,0Z" />
     </group>
 </vector>

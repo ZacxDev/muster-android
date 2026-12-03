@@ -60,11 +60,22 @@ website `https://github.com/ZacxDev/muster-android` (optional).
 
 | Asset | Requirement | What |
 |---|---|---|
-| App icon | 512×512, 32-bit PNG with alpha, ≤1 MB | The launcher icon (from muster's PWA icon) at 512 px. |
-| Feature graphic | 1024×500, JPEG or 24-bit PNG, no alpha | The icon and "muster" on muster's dark background. |
+| App icon | 512×512, 32-bit PNG with alpha, ≤1 MB | [`play/icon-512.png`](play/icon-512.png): muster's mark (the "m on three feet") on the navy ground, a full square (Play rounds the corners), rendered from muster's `icon-maskable.svg`. |
+| Feature graphic | 1024×500, JPEG or 24-bit PNG, no alpha | [`play/feature-graphic-1024x500.png`](play/feature-graphic-1024x500.png): the mark and the "muster" wordmark (muster's horizontal lockup), centred on the navy ground. |
 | Phone screenshots | at least 2 (up to 8), JPEG or 24-bit PNG, no alpha; 9:16 portrait, at least 1080×1920 for the recommended formats | The list below. |
 
 Requirements from [Play Console Help 9866151](https://support.google.com/googleplay/android-developer/answer/9866151).
+
+The icon and the feature graphic are committed in [`docs/play/`](play/) and
+are renders of muster's brand pack, never edited by hand: the SVGs in
+[`docs/brand/`](brand/) are byte-for-byte copies of the pack's, and
+`scripts/render-play-art` renders them (librsvg and ImageMagick from the
+flake's `brand` shell, pinned by `flake.lock`). `scripts/render-play-art
+--check` (run in CI) checks each file's size, bit depth and colour type
+(RGBA for the icon, RGB with no transparency chunk for the feature graphic)
+and that the SVGs are still the pack's. To change them, change the pack,
+copy its files into `docs/brand/`, update the pinned sha256 in the script and
+re-run it.
 
 **Phone screenshots**, taken from a demo server with made-up content (no real
 names, hosts, repositories or tasks). Recommended order:

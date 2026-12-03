@@ -33,6 +33,13 @@ jobs:
       - name: Unit tests
         run: ./gradlew --no-daemon test
 
+      # The committed Play Store graphics: Play's sizes and PNG formats, and
+      # the brand SVGs they are rendered from still the pack's copies.
+      - name: Play graphics check
+        run: |
+          scripts/render-play-art --check
+          scripts/tests/play-art-test.sh
+
       - name: Debug APKs
         run: ./gradlew --no-daemon assembleDebug
 
