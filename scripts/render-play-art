@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+# render-play-art: the Google Play store graphics, rendered from muster's
+# brand pack, never drawn by hand.
+#
+#   scripts/render-play-art           render both PNGs into docs/play/, then --check
+#   scripts/render-play-art --check   check the committed files only (no renderer needed)
+#
+# Sources (copies of muster's brand pack, byte for byte; their sha256 is
+# pinned below, from muster commit 60878fc10):
+#   docs/brand/icon-maskable.svg      muster web/icon-src/icon-maskable.svg
+#   docs/brand/lockup-horizontal.svg  muster docs/brand/lockup-horizontal.svg
+# Outputs:
+#   docs/play/icon-512.png             the app icon: icon-maskable.svg at 512 x 512
+#                                      (a full square of the ground, the mark inside
+#                                      the central 80%; Play rounds the corners itself).
+#                                      8-bit RGBA, i.e. 32-bit PNG.
+#   docs/play/feature-graphic-1024x500.png
+#                                      the lockup, 600 px wide, centred on a 1024 x 500
+#                                      page of the lockup's own ground (its data-ground).
+#                                      8-bit RGB, no alpha, i.e. 24-bit PNG.
+# --check refuses (exit 1) unless the sources hash to the pinned values and
+# each PNG has Play's size, bit depth and colour type, no transparency chunk,
+# and the size limit (icon 1 MB, feature graphic 15 MB).
+#
+# The renderer is librsvg + ImageMagick from the flake's `brand` shell, so
+# flake.lock pins it; the script enters that shell itself when they are
+# missing. Exit codes: 0 ok; 1 a check failed; 2 usage.
+set -euo pipefail
+
+root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
+brand=$root/docs/brand
+play=$root/docs/play
+icon=$play/icon-512.png
+feature=$play/feature-graphic-1024x500.png
+
+ICON_SVG_SHA256=94faa451eca6f4b39d2ccfbfddc96c7f83f84c80637b5ccc10ccfe751606579f
+LOCKUP_SVG_SHA256=0d8a9624414a6ab8e84a4e6bf8d69f623b6bdcfc593ac2c56ed7780016f757f7
+
+fail=0
+bad() { echo "render-play-art: $*" >&2; fail=1; }
+
+# be32 <file> <offset>: the big-endian 32-bit unsigned integer at <offset>.
+be32() { od -An -tu1 -j "$2" -N4 "$1" | awk '{print ($1*16777216)+($2*65536)+($3*256)+$4}'; }
+u8() { od -An -tu1 -j "$2" -N1 "$1" | tr -d ' '; }
+
+# png_chunks <file>: every chunk type, in order, read from the chunk lengths
+# (not by searching the bytes, which compressed data can spell by chance).
+png_chunks() {
+    local f=$1 off=8 size len type
+    size=$(wc -c <"$f")
+    while ((off + 8 <= size)); do
+        len=$(be32 "$f" "$off")
+        type=$(dd if="$f" bs=1 skip=$((off + 4)) count=4 status=none)
+        echo "$type"
+        [[ "$type" == IEND ]] && return 0
+        off=$((off + 12 + len))
+    done
+}
+
+# check_png <file> <width> <height> <colour-type> <max-bytes> <what>
+check_png() {
+    local f=$1 w=$2 h=$3 ct=$4 max=$5 what=$6 sig got_w got_h depth got_ct chunks
+    [[ -f "$f" ]] || { bad "$what: $f is missing"; return; }
+    sig=$(od -An -tx1 -N8 "$f" | tr -d ' \n')
+    [[ "$sig" == 89504e470d0a1a0a ]] || { bad "$what: $f is not a PNG"; return; }
+    got_w=$(be32 "$f" 16) got_h=$(be32 "$f" 20) depth=$(u8 "$f" 24) got_ct=$(u8 "$f" 25)
+    [[ "$got_w" == "$w" && "$got_h" == "$h" ]] || bad "$what: ${got_w}x${got_h}, want ${w}x${h}"
+    [[ "$depth" == 8 ]] || bad "$what: bit depth $depth, want 8"
+    [[ "$got_ct" == "$ct" ]] || bad "$what: PNG colour type $got_ct, want $ct (2 = RGB, 24-bit; 6 = RGBA, 32-bit)"
+    chunks=$(png_chunks "$f")
+    grep -qx IEND <<<"$chunks" || bad "$what: no IEND chunk (truncated?)"
+    ! grep -qx tRNS <<<"$chunks" || bad "$what: has a tRNS (transparency) chunk"
+    (($(wc -c <"$f") <= max)) || bad "$what: $(wc -c <"$f") bytes, over $max"
+}
+
+check() {
+    [[ "$(sha256sum "$brand/icon-maskable.svg" | cut -d' ' -f1)" == "$ICON_SVG_SHA256" ]] \
+        || bad "docs/brand/icon-maskable.svg is not the pack's copy (sha256 differs)"
+    [[ "$(sha256sum "$brand/lockup-horizontal.svg" | cut -d' ' -f1)" == "$LOCKUP_SVG_SHA256" ]] \
+        || bad "docs/brand/lockup-horizontal.svg is not the pack's copy (sha256 differs)"
+    check_png "$icon" 512 512 6 1048576 "app icon"
+    check_png "$feature" 1024 500 2 15728640 "feature graphic"
+    ((fail == 0)) || exit 1
+    echo "render-play-art: ok: sources are the pack's; icon 512x512 RGBA, feature graphic 1024x500 RGB"
+}
+
+case "${1:-}" in
+    --check) check; exit 0 ;;
+    "") ;;
+    *) sed -n '2,27p' "$0" >&2; exit 2 ;;
+esac
+
+if ! command -v rsvg-convert >/dev/null 2>&1 || ! command -v magick >/dev/null 2>&1; then
+    exec nix develop "$root#brand" -c "$0" "$@"
+fi
+
+mkdir -p "$play"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+# Metadata that changes from run to run (dates, times) is left out, so the
+# same sources and the same renderer give the same bytes.
+strip=(-strip -define png:exclude-chunks=date,time,tIME -define png:bit-depth=8)
+
+rsvg-convert -w 512 -h 512 "$brand/icon-maskable.svg" -o "$tmp/icon.png"
+magick "$tmp/icon.png" "${strip[@]}" -define png:color-type=6 "PNG32:$icon"
+
+# The lockup at 600 px wide is 600 x 74 / 350.05 = 126.84 px tall; centred on
+# the page that is left (1024 - 600) / 2 = 212, top (500 - 126.84) / 2 = 186.58.
+ground=$(grep -o 'data-ground="#[0-9A-Fa-f]\{6\}"' "$brand/lockup-horizontal.svg" | cut -d'"' -f2)
+[[ -n "$ground" ]] || { echo "render-play-art: lockup-horizontal.svg names no data-ground" >&2; exit 1; }
+rsvg-convert -w 600 -a --page-width 1024 --page-height 500 --left 212 --top 186.58 \
+    -b "$ground" "$brand/lockup-horizontal.svg" -o "$tmp/feature.png"
+magick "$tmp/feature.png" -background "$ground" -alpha remove -alpha off "${strip[@]}" \
+    -define png:color-type=2 "PNG24:$feature"
+
+check

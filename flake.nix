@@ -56,6 +56,9 @@
       devShells.${system} = {
         default = mkShell buildSdk [ ];
         spikes = mkShell spikeSdk [ pkgs.ntfy-sh pkgs.python3 ];
+        # scripts/render-play-art: the Play Store PNGs from the brand SVGs,
+        # with the renderer pinned by flake.lock so a re-render is the same.
+        brand = pkgs.mkShell { packages = [ pkgs.librsvg pkgs.imagemagick ]; };
       };
     };
 }

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- The PWA icon's tile colour (muster web/icon-src/maskable.svg). -->
+    <!-- The pack's ground, navy (muster docs/brand.md, Colours; the
+         <rect id="ground"> of docs/brand/mark-on-dark.svg). -->
     <color name="ic_launcher_background">#110F1C</color>
 </resources>

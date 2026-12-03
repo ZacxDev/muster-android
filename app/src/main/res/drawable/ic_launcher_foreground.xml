@@ -1,52 +1,51 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Adaptive icon foreground: the marks of muster's PWA icon
-     (muster web/icon-src/maskable.svg, viewBox 192), drawn in that viewBox
-     and scaled by 0.48 about its centre onto the 108dp layer. The farthest
-     mark is ~65.3 units from the centre, so ~31.3dp: inside the 33dp radius
-     of the 66dp safe zone that no launcher mask clips. -->
+<!-- Adaptive icon foreground: muster's mark, the "m on three feet".
+
+     Source: muster docs/brand/mark-on-dark.svg, its <g class="mark"> (the
+     same geometry as web/icon-src/icon-maskable.svg and mark-mono-white.svg).
+     The paths are the pack's own, character for character; each <circle> is
+     written as two arcs of the same centre and radius, and the ring keeps its
+     stroke. Nothing is redrawn.
+
+     Transform (coordinate transform only): x' = 0.56 x + 26, y' = 0.56 y + 33.28.
+     The mark's box is 0..100 x 0..74 (centre 50, 37), so its centre lands on
+     the layer's centre (54, 54).
+
+     Safe zone (the 66dp circle, radius 33dp about 54,54, that no launcher
+     mask clips). Farthest points from the mark's centre, in pack units:
+       left foot   (14,60) r14:     hypot(36,23) + 14 = 56.72
+       ring        (86,60) r11 + 3: hypot(36,23) + 14 = 56.72
+       stem corner (8,0):           hypot(42,37)      = 55.97
+     56.72 x 0.56 = 31.76dp, under 33dp (the largest scale that fits is 0.5818).
+     LauncherIconTest renders this layer and checks the bound in pixels. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
     <group
-        android:scaleX="0.48"
-        android:scaleY="0.48"
-        android:translateX="7.92"
-        android:translateY="7.92">
-        <!-- Done: brass disc, dark check, bright bar. -->
+        android:scaleX="0.56"
+        android:scaleY="0.56"
+        android:translateX="26"
+        android:translateY="33.28">
+        <!-- Brass: the left stem and first arch, and the first foot. -->
         <path
             android:fillColor="#E4B556"
-            android:pathData="M45,64a13,13 0 1,0 26,0a13,13 0 1,0 -26,0Z" />
+            android:pathData="M8 60 L8 0 L20 0 L20 3.2154 A24 24 0 0 1 56 24 L44 24 A12 12 0 0 0 20 24 L20 60 Z" />
         <path
-            android:pathData="M51.5,64.5l4.5,4.5l8.5,-9"
-            android:strokeColor="#1E1606"
-            android:strokeLineCap="round"
-            android:strokeLineJoin="round"
-            android:strokeWidth="4.5" />
+            android:fillColor="#E4B556"
+            android:pathData="M0,60a14,14 0 1,0 28,0a14,14 0 1,0 -28,0Z" />
+        <!-- Off-white: the second "n", and the hollow ring (the session waiting on you). -->
         <path
             android:fillColor="#EEEBF7"
-            android:pathData="M90,58h46a6,6 0 0,1 0,12h-46a6,6 0 0,1 0,-12Z" />
-        <!-- Done. -->
+            android:pathData="M44 60 L44 24 A24 24 0 0 1 92 24 L92 52 L80 52 L80 24 A12 12 0 0 0 56 24 L56 60 Z" />
         <path
-            android:fillColor="#E4B556"
-            android:pathData="M45,98a13,13 0 1,0 26,0a13,13 0 1,0 -26,0Z" />
+            android:pathData="M75,60a11,11 0 1,0 22,0a11,11 0 1,0 -22,0Z"
+            android:strokeColor="#EEEBF7"
+            android:strokeWidth="6" />
+        <!-- Violet: the middle foot. -->
         <path
-            android:pathData="M51.5,98.5l4.5,4.5l8.5,-9"
-            android:strokeColor="#1E1606"
-            android:strokeLineCap="round"
-            android:strokeLineJoin="round"
-            android:strokeWidth="4.5" />
-        <path
-            android:fillColor="#C3BDD9"
-            android:pathData="M90,92h34a6,6 0 0,1 0,12h-34a6,6 0 0,1 0,-12Z" />
-        <!-- Open: an outlined ring and a dimmer bar. -->
-        <path
-            android:pathData="M47,132a11,11 0 1,0 22,0a11,11 0 1,0 -22,0Z"
-            android:strokeColor="#6E6790"
-            android:strokeWidth="4" />
-        <path
-            android:fillColor="#9A93B5"
-            android:pathData="M90,126h24a6,6 0 0,1 0,12h-24a6,6 0 0,1 0,-12Z" />
+            android:fillColor="#6E6790"
+            android:pathData="M36,60a14,14 0 1,0 28,0a14,14 0 1,0 -28,0Z" />
     </group>
 </vector>

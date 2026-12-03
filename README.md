@@ -437,6 +437,24 @@ release has been published.
 The rest of the design's layout (`core/data`, `bubble`, `widget`, `live`,
 `update`, `build-logic`) arrives with the phase that needs it.
 
+### The icons
+
+Every icon is muster's mark, the lowercase "m on three feet" from muster's
+brand pack (muster `docs/brand.md`), converted by coordinate transform
+only, never redrawn; each file's comment names the pack file and the
+transform:
+
+| file | what |
+|---|---|
+| `app/src/main/res/drawable/ic_launcher_foreground.xml` | the adaptive icon's foreground: the mark in brass, off-white and violet, centred, 31.76dp at its farthest from the centre (the safe zone is 33dp) |
+| `app/src/main/res/values/ic_launcher_background.xml` | the background: the pack's ground, navy `#110F1C` |
+| `app/src/main/res/drawable/ic_launcher_monochrome.xml` | the themed icon (Android 13+): the mark as one silhouette, the ring hollow |
+| `feature/notify/src/main/res/drawable/ic_stat_muster.xml` | the notification small icon: the white mark, placed like muster's `badge-72.png` |
+| `docs/play/` | the Play Store icon and feature graphic, rendered from the pack's SVGs in `docs/brand/` by `scripts/render-play-art` |
+
+`LauncherIconTest` renders each icon and checks the mark's geometry, its
+colours and their contrast with the ground, the safe zone and the ring's hole.
+
 ## Building
 
 The toolchain comes from the Nix flake: JDK 17, plus an Android SDK built by

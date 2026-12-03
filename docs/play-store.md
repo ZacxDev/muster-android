@@ -202,7 +202,9 @@ asks for a foreground service declaration, the answer is "none used".
    (**18 and over**), data safety, government app (**No**), financial
    features (**None**), health (**No**).
 5. **Store listing**: title, short and full description, app icon 512×512
-   32-bit PNG, feature graphic 1024×500, at least 2 phone screenshots
+   32-bit PNG (`docs/play/icon-512.png`), feature graphic 1024×500 24-bit
+   PNG (`docs/play/feature-graphic-1024x500.png`), both renders of muster's
+   mark made by `scripts/render-play-art`, and at least 2 phone screenshots
    ([play-listing.md](play-listing.md) lists which).
 6. **Closed testing**: create a track, add at least 12 testers (an email list
    or a Google Group), upload the signed bundle, roll out, and keep 12
