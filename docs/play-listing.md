@@ -122,9 +122,8 @@ address and an account; we provide a demo server.
    Devices → "Pair this phone" and confirm. The phone pairs read-only if it
    has no fingerprint or face enrolled.
 5. Notifications need the ntfy app (Google Play: "ntfy", package
-   io.heckel.ntfy). Before pairing, in ntfy: Settings → Default server →
-     <demo ntfy server URL>
-   then turn off battery optimisation for ntfy when it asks. After pairing,
+   io.heckel.ntfy). Leave ntfy on its default server (https://ntfy.sh),
+   which the demo uses; turn off battery optimisation for ntfy when it asks. After pairing,
    the app shows "Push: registered" in its phone settings (long-press the
    launcher icon) and the server sends a test notification.
 6. To answer an agent's question: open Attention. The demo always has a

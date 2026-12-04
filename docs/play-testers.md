@@ -41,8 +41,7 @@ It takes a few minutes to set up, then almost nothing.
    and resets every night, so feel free to click around: nothing you do
    there is kept.
 6. Please keep the app installed for the whole 14 days, and open it now
-   and then. If too many testers uninstall or leave the test before the
-   14 days are up, the count can start over.
+   and then: Google counts testers who stay opted in for the whole time.
 7. Feedback of any kind (bugs, confusing bits, ideas): just reply to me.
 
 Thank you!
