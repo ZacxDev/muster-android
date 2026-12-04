@@ -6,8 +6,9 @@ Releases. This supersedes "sideload only, no Play Store build" in muster's
 (the operator's decision). Nothing else about the app changes for Play:
 push stays UnifiedPush through ntfy, with no FCM and no Google Play services.
 
-Related: the [privacy policy](privacy-policy.md) and the
-[store listing draft](play-listing.md).
+Related: the [privacy policy](privacy-policy.md), the
+[store listing draft](play-listing.md) and
+[closed testing](play-testers.md) (the message for testers).
 
 ## The decisions this rests on
 
@@ -208,9 +209,11 @@ asks for a foreground service declaration, the answer is "none used".
    ([play-listing.md](play-listing.md) lists which).
 6. **Closed testing**: create a track, add at least 12 testers (an email list
    or a Google Group), upload the signed bundle, roll out, and keep 12
-   testers opted in for 14 days in a row. Testers need the ntfy app from
-   F-Droid or Play and a muster server account; give them
-   [install-on-phone.md](install-on-phone.md)'s server and ntfy steps.
+   testers opted in for 14 days in a row. Testers sign in to the demo server
+   by invite; [play-testers.md](play-testers.md) has the message to send
+   them and the checklist. For notifications they also need the ntfy app
+   from F-Droid or Play; [install-on-phone.md](install-on-phone.md) has the
+   ntfy steps.
 7. After 14 days: **apply for production access** (closed test details,
    app information, production readiness).
 8. Keep the demo server and the reviewer account alive for as long as the
