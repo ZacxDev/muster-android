@@ -98,18 +98,26 @@ Policy → App content → App access → "All or some functionality is
 restricted". Play's reviewers need a working server and account; keep both
 alive while the app is on Play.
 
+The server is the public demo, `https://demo.musterchief.com`. Registration
+there is closed, so the reviewer account is created by invite. 🔴 Its email
+and password are typed into Play Console's App access form only, never into
+this repository: the `<reviewer …>` placeholders below stay placeholders. The
+demo resets every night and is seeded with sample data, including an agent
+question waiting under Attention that is replaced with a fresh one every 10
+minutes, so a reviewer always finds the Attention flow.
+
 ```
 The app is a client for a self-hosted muster server. It needs a server
 address and an account; we provide a demo server.
 
 1. Open the app. On "muster server address", enter:
-     <demo server URL>
+     https://demo.musterchief.com
    and tap Continue.
 2. Sign in on the server's page:
      Email:    <reviewer email>
      Password: <reviewer password>
-3. You now see the muster board. Open a task and an agent session to see
-   the main screens.
+3. You now see the muster board, with sample data (the demo resets every
+   night). Open a task and an agent session to see the main screens.
 4. Pairing (optional, for the notification features): open Account →
    Devices → "Pair this phone" and confirm. The phone pairs read-only if it
    has no fingerprint or face enrolled.
@@ -119,8 +127,8 @@ address and an account; we provide a demo server.
    then turn off battery optimisation for ntfy when it asks. After pairing,
    the app shows "Push: registered" in its phone settings (long-press the
    launcher icon) and the server sends a test notification.
-6. To see a question notification, <how the demo server produces one, e.g.
-   "a question is posted every 10 minutes" or "ask us and we will send one">.
+6. To answer an agent's question: open Attention. The demo always has a
+   question waiting there, replaced with a fresh one every 10 minutes.
 
 The microphone permission is requested only when you tap dictation in a
 text field on a muster page.
