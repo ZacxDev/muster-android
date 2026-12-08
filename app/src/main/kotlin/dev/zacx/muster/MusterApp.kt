@@ -31,6 +31,7 @@ import dev.zacx.muster.feature.shell.WebViewProfiles
 import dev.zacx.muster.feature.stepup.StepUpActivity
 import dev.zacx.muster.feature.stepup.StepUpHost
 import dev.zacx.muster.push.MusterPushService
+import dev.zacx.muster.push.StaleSweeper
 import dev.zacx.muster.shell.ShellLocalState
 import dev.zacx.muster.shell.ShellSnapshot
 import dev.zacx.muster.tenants.BrandBitmaps
@@ -134,6 +135,17 @@ class MusterApp : Application(), Configuration.Provider, StepUpHost {
             val t = tenants.read().byId(tenant) ?: return@launch
             notifierFor(t).showOutcome(tag, title, path, outcome, ifShowing)
         }
+    }
+
+    /**
+     * Withdraws tenant [t]'s attention notifications that its server says are
+     * settled (StaleSweeper). Blocking; nothing when unpaired or on any failure.
+     */
+    fun sweepStale(t: TenantRecord) {
+        val origin = t.device.origin ?: return
+        val token = t.device.token ?: return
+        val api = DeviceApi(origin)
+        notifierFor(t).sweepStale { tags -> StaleSweeper.answer(api, token, tags) }
     }
 
     val pushRouter by lazy { TenantPushRouter(::notifierFor) }

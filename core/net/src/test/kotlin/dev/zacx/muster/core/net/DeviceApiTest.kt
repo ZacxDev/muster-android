@@ -238,4 +238,35 @@ class DeviceApiTest {
         server.enqueue(json(200, """{"sso_origins":[$many]}"""))
         assertEquals(16, (api.webOrigins() as DeviceApi.WebOrigins.Advertised).ssoOrigins.size)
     }
+
+    // --- the stale-notification sweep ---------------------------------------------
+
+    @Test
+    fun staleTagsPostsTheTagsWithTheCredentialAndReadsTheStaleList() {
+        server.enqueue(json(200, """{"stale":["attention-ask-2"]}"""))
+        val r = api.staleTags(token, listOf("attention-ask-1", "attention-ask-2"))
+        assertEquals(DeviceApi.Result.Ok(listOf("attention-ask-2")), r)
+        val req = server.takeRequest()
+        assertEquals("POST", req.method)
+        assertEquals("/api/device/push/stale-tags", req.url.encodedPath)
+        assertEquals("Bearer $token", req.headers["Authorization"])
+        assertEquals("""{"tags":["attention-ask-1","attention-ask-2"]}""", req.body!!.utf8())
+    }
+
+    @Test
+    fun staleTagsWithNoStaleListIsAFailureNotAnEmptyAnswer() {
+        server.enqueue(json(200, """{}"""))
+        val r = api.staleTags(token, listOf("attention-ask-1"))
+        assertTrue("a 200 with no stale list: $r", r is DeviceApi.Result.Failed)
+    }
+
+    @Test
+    fun staleTagsRefusedOrFailingIsNoAnswer() {
+        server.enqueue(json(401, """{"error":"${DeviceApi.DEVICE_TOKEN_REFUSAL}"}"""))
+        assertEquals(DeviceApi.Result.Revoked, api.staleTags(token, listOf("attention-ask-1")))
+        server.enqueue(json(404, """{"error":"not found"}"""))
+        assertTrue(api.staleTags(token, listOf("attention-ask-1")) is DeviceApi.Result.Failed)
+        server.enqueue(json(503, """{"stale":["attention-ask-1"]}"""))
+        assertTrue(api.staleTags(token, listOf("attention-ask-1")) is DeviceApi.Result.Failed)
+    }
 }

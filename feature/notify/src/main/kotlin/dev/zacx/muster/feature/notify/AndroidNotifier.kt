@@ -233,6 +233,26 @@ class AndroidNotifier(
         dismissed.clear(tenant.namespace(serverTag))
     }
 
+    /**
+     * The stale-notification sweep for this tenant ([StaleSweep]): asks
+     * [stale] which of the attention notifications it shows are about
+     * something settled, and withdraws exactly those, as a withdrawal push
+     * would. [stale] is the server's answer, or null when there is no usable
+     * one (offline, refused, a 5xx): then nothing is withdrawn. Nothing
+     * showing asks nothing. Blocking: call it off the main thread. Returns the
+     * withdrawn server tags.
+     */
+    fun sweepStale(stale: (List<String>) -> List<String>?): List<String> {
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return emptyList()
+        val showing = runCatching { nm.activeNotifications.filter { it.id == ID }.map { it.tag } }.getOrNull() ?: return emptyList()
+        val asked = StaleSweep.ask(tenant, showing)
+        if (asked.isEmpty()) return emptyList()
+        val answer = runCatching { stale(asked) }.getOrNull() ?: return emptyList()
+        val gone = StaleSweep.toWithdraw(asked, answer)
+        gone.forEach(::withdraw)
+        return gone
+    }
+
     /** The tenant was removed: every notification of its is cleared. */
     fun cancelAll() {
         dismissed.clearPrefix(tenant.namespace(""))

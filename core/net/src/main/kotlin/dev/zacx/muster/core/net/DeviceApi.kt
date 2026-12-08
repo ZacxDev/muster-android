@@ -214,6 +214,26 @@ class DeviceApi(
     fun deletePush(token: String): Result<Unit> =
         call(token, Request.Builder().url(url("api/device/push")).delete()) { }
 
+    @Serializable
+    private data class StaleTagsRequest(val tags: List<String>)
+
+    @Serializable
+    private data class StaleTagsResponse(val stale: List<String>)
+
+    /**
+     * `POST /api/device/push/stale-tags` (muster internal/api/push_sweep.go):
+     * of the server [tags] (`attention-…`, as muster sent them) of the
+     * notifications this phone shows, the ones about an item that is no longer
+     * open, judged under this phone's owner. An answer with no `stale` list is
+     * a failure, never "none are stale" or "all are".
+     */
+    fun staleTags(token: String, tags: List<String>): Result<List<String>> {
+        val body = json.encodeToString(StaleTagsRequest.serializer(), StaleTagsRequest(tags))
+        return call(token, Request.Builder().url(url("api/device/push/stale-tags")).post(body.toRequestBody(JSON))) {
+            json.decodeFromString(StaleTagsResponse.serializer(), it).stale
+        }
+    }
+
     /** Unpairs this phone: muster deletes the device row and its push registration. */
     fun unpair(token: String): Result<Unit> =
         call(token, Request.Builder().url(url("api/device")).delete()) { }
