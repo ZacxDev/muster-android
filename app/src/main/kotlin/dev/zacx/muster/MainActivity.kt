@@ -56,6 +56,7 @@ import dev.zacx.muster.feature.shell.ShellNavigation
 import dev.zacx.muster.feature.shell.ShellRefreshLayout
 import dev.zacx.muster.feature.shell.ShellWebView
 import dev.zacx.muster.push.MusterPushService
+import dev.zacx.muster.push.StaleSweeper
 import dev.zacx.muster.shell.ShellCookies
 import dev.zacx.muster.shell.ShellRestore
 import dev.zacx.muster.shell.ShellSnapshot
@@ -202,8 +203,14 @@ class MainActivity : ComponentActivity() {
         window.decorView.post { SystemBars.applyOver(this, barsBackground) }
     }
 
+    private val staleSweeper by lazy { StaleSweeper({ app.tenants.read() }, app::sweepStale) }
+
     override fun onResume() {
         super.onResume()
+        // Opened or back in front: each paired server's settled attention
+        // notifications are withdrawn (StaleSweeper; throttled, silent on any
+        // failure). onResume follows onCreate, so this covers the first open.
+        lifecycleScope.launch { staleSweeper.onForeground() }
         // A server removed or switched elsewhere (the background job, another
         // window): the shell follows the tenant in view.
         val shown = shownTenant ?: return
