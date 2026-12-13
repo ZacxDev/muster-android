@@ -41,6 +41,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import dev.zacx.muster.core.auth.Pairing
+import dev.zacx.muster.core.auth.PushStatus
 import dev.zacx.muster.core.auth.TenantRecord
 import dev.zacx.muster.core.auth.TenantRepository
 import dev.zacx.muster.core.model.MusterPath
@@ -448,7 +449,35 @@ class MainActivity : ComponentActivity() {
         StartupProbe.mark("webview.loadUrl")
         wv.loadUrl(target)
         refreshSsoOriginsInBackground(t, byRefresh)
-        if (t.device.paired) refreshPush(t.id, registerIfNeeded = PushRegistrar.needsRegistering(t.device))
+        if (t.device.paired) refreshPush(t.id, registerIfNeeded = t.device.pushStatus != PushStatus.REGISTERED)
+        readvertiseAll()
+    }
+
+    /** Whether this activity already re-sent every tenant's capabilities (once per open). */
+    private var readvertised = false
+
+    /**
+     * Every paired tenant, the one in view or not: if muster has other
+     * capabilities than this build advertises (an app just updated), send the
+     * stored push registration again with this build's
+     * (PushRegistrar.readvertise). A tenant registered by an older build has
+     * no stored registration: register it with the distributor again (no
+     * picker: it has one), whose answer runs onNewEndpoint, which sends them.
+     */
+    private fun readvertiseAll() {
+        if (readvertised) return
+        readvertised = true
+        lifecycleScope.launch {
+            for (t in app.tenants.read().all) {
+                if (!t.device.paired) continue
+                val registrar = app.registrarFor(t.id)
+                if (registrar.readvertise() != PushRegistrar.Readvertise.NEEDS_DISTRIBUTOR) continue
+                val r = registrar.refreshConfig() as? PushRegistrar.ConfigResult.Register ?: continue
+                UnifiedPush.tryUseCurrentOrDefaultDistributor(this@MainActivity) { ok ->
+                    if (ok) MusterPushService.register(this@MainActivity, t.pushInstance, r.vapidKey)
+                }
+            }
+        }
     }
 
     /** The switcher's pick: [id] becomes the tenant in view, and the shell reloads on its server. */

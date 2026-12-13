@@ -14,6 +14,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.TimeUnit
 
 class PushRegistrarTest {
     private val server = MockWebServer()
@@ -32,6 +33,8 @@ class PushRegistrarTest {
 
     private fun registrar(store: InMemoryDeviceStore) =
         PushRegistrar(store, ::DeviceApi, onForget = { forgot++; forgotAlias = it.keyAlias }, io = Dispatchers.IO)
+
+    private fun <T> assertNotNull(v: T?, why: () -> String): T = v ?: throw AssertionError(why())
 
     private fun json(code: Int, body: String) = MockResponse.Builder().code(code).body(body).build()
 
@@ -73,22 +76,54 @@ class PushRegistrarTest {
     }
 
     /**
-     * The registration says what this app can show, and the record keeps it:
-     * an app updated to one that advertises other capabilities registers
-     * again when it opens (needsRegistering), so muster learns it.
+     * The registration says what this app can show, and the record keeps it
+     * with the registration itself.
      */
     @Test
-    fun theRegistrationAdvertisesWhatThisAppShowsAndAnUpdateRegistersAgain() = runTest {
+    fun theRegistrationAdvertisesWhatThisAppShows() = runTest {
         server.enqueue(json(200, """{"ok":true}"""))
         val store = InMemoryDeviceStore(paired())
         assertEquals(PushStatus.REGISTERED, registrar(store).onNewEndpoint("https://push.example.test/upAbC", "pk", "au"))
         val body = server.takeRequest().body!!.utf8()
         assertTrue(body, body.contains(""""capabilities":["draft_media"]"""))
         assertEquals(listOf("draft_media"), store.value.pushCapabilities)
-        assertFalse(PushRegistrar.needsRegistering(store.value))
-        // Registered by an older build, which advertised nothing.
-        assertTrue(PushRegistrar.needsRegistering(store.value.copy(pushCapabilities = emptyList())))
-        assertTrue(PushRegistrar.needsRegistering(store.value.copy(pushStatus = PushStatus.REFUSED)))
+        assertEquals(Triple("https://push.example.test/upAbC", "pk", "au"), Triple(store.value.pushEndpoint, store.value.pushP256dh, store.value.pushAuth))
+        // Nothing to re-send: muster has this build's capabilities.
+        assertEquals(PushRegistrar.Readvertise.CURRENT, registrar(store).readvertise())
+        assertEquals(1, server.requestCount)
+    }
+
+    /**
+     * An app updated to one that advertises more: on start it PUTs the
+     * STORED registration with this build's capabilities — no distributor
+     * needed — and a registration an older build made (none stored) asks for
+     * the distributor instead.
+     */
+    @Test
+    fun anUpdatedAppSendsItsCapabilitiesAgainOnStart() = runTest {
+        val registered = paired().copy(
+            pushStatus = PushStatus.REGISTERED, pushCapabilities = emptyList(),
+            pushEndpoint = "https://push.example.test/upOld", pushP256dh = "pk0", pushAuth = "au0",
+        )
+        server.enqueue(json(200, """{"ok":true}"""))
+        val store = InMemoryDeviceStore(registered)
+        assertEquals(PushRegistrar.Readvertise.SENT, registrar(store).readvertise())
+        val req = assertNotNull(server.takeRequest(5, TimeUnit.SECONDS)) { "no PUT reached muster" }
+        assertEquals("PUT /api/device/push", "${req.method} ${req.url.encodedPath}")
+        val body = req.body!!.utf8()
+        assertTrue(body, body.contains(""""endpoint":"https://push.example.test/upOld"""") && body.contains(""""capabilities":["draft_media"]"""))
+        assertEquals(listOf("draft_media"), store.value.pushCapabilities)
+
+        val olderBuild = InMemoryDeviceStore(registered.copy(pushEndpoint = null, pushP256dh = null, pushAuth = null))
+        assertEquals(PushRegistrar.Readvertise.NEEDS_DISTRIBUTOR, registrar(olderBuild).readvertise())
+        val notRegistered = InMemoryDeviceStore(registered.copy(pushStatus = PushStatus.REFUSED))
+        assertEquals(PushRegistrar.Readvertise.CURRENT, registrar(notRegistered).readvertise())
+        assertEquals(1, server.requestCount)
+
+        server.enqueue(json(500, """{"error":"boom"}"""))
+        val refused = InMemoryDeviceStore(registered)
+        assertEquals(PushRegistrar.Readvertise.FAILED, registrar(refused).readvertise())
+        assertEquals(emptyList<String>(), refused.value.pushCapabilities)
     }
 
     /** No public key set: the phone could not decrypt, so nothing is registered. */

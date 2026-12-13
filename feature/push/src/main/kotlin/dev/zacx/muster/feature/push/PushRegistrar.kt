@@ -137,11 +137,60 @@ class PushRegistrar(
         val reg = DeviceApi.PushRegistration(endpoint, p256dh, auth, PushCapabilities.ADVERTISED)
         return when (val res = withContext(io) { api(origin).putPush(token, reg) }) {
             is DeviceApi.Result.Ok -> {
-                store.update { it.copy(pushStatus = PushStatus.REGISTERED, pushNote = null, pushCapabilities = reg.capabilities) }
+                store.update {
+                    it.copy(
+                        pushStatus = PushStatus.REGISTERED, pushNote = null, pushCapabilities = reg.capabilities,
+                        pushEndpoint = endpoint, pushP256dh = p256dh, pushAuth = auth,
+                    )
+                }
                 PushStatus.REGISTERED
             }
             DeviceApi.Result.Revoked -> { forget(); PushStatus.NONE }
             is DeviceApi.Result.Failed -> set(PushStatus.REFUSED, "muster refused this phone's push registration: ${res.message}")
+        }
+    }
+
+    /** What [readvertise] did. */
+    enum class Readvertise {
+        /** Nothing to do: not paired, not registered, or muster already has this build's capabilities. */
+        CURRENT,
+
+        /** The stored registration was sent again with this build's capabilities, and muster kept it. */
+        SENT,
+
+        /** No stored registration to send (registered by an older build): register with the distributor. */
+        NEEDS_DISTRIBUTOR,
+
+        /** muster refused it, could not be reached, or ended the pairing. */
+        FAILED,
+    }
+
+    /**
+     * When the app starts: if muster has another capability set than this
+     * build advertises, `PUT /api/device/push` again with the STORED
+     * registration and this build's capabilities — for every tenant, the one
+     * in view or not, and without waiting for the distributor to hand the
+     * endpoint over again. A registration made by an older build stored no
+     * endpoint: [Readvertise.NEEDS_DISTRIBUTOR], and the caller registers
+     * with the distributor (whose answer runs [onNewEndpoint]).
+     */
+    suspend fun readvertise(): Readvertise {
+        val r = store.read()
+        val (origin, token) = r.origin to r.token
+        if (origin == null || token == null || r.pushStatus != PushStatus.REGISTERED) return Readvertise.CURRENT
+        if (r.pushCapabilities == PushCapabilities.ADVERTISED) return Readvertise.CURRENT
+        val endpoint = r.pushEndpoint
+        val p256dh = r.pushP256dh
+        val auth = r.pushAuth
+        if (endpoint == null || p256dh == null || auth == null) return Readvertise.NEEDS_DISTRIBUTOR
+        val reg = DeviceApi.PushRegistration(endpoint, p256dh, auth, PushCapabilities.ADVERTISED)
+        return when (withContext(io) { api(origin).putPush(token, reg) }) {
+            is DeviceApi.Result.Ok -> {
+                store.update { it.copy(pushCapabilities = reg.capabilities) }
+                Readvertise.SENT
+            }
+            DeviceApi.Result.Revoked -> { forget(); Readvertise.FAILED }
+            is DeviceApi.Result.Failed -> Readvertise.FAILED
         }
     }
 
@@ -156,17 +205,6 @@ class PushRegistrar(
 
     suspend fun onRegistrationFailed(reason: String) {
         set(PushStatus.REFUSED, "The push distributor refused to register muster ($reason).")
-    }
-
-    companion object {
-        /**
-         * Whether [r]'s push should be registered (again) when the app opens:
-         * it is not registered, or its last registration advertised other
-         * capabilities than this build's — an app updated to one that draws
-         * drafts tells muster so, without the user doing anything.
-         */
-        fun needsRegistering(r: DeviceRecord): Boolean =
-            r.pushStatus != PushStatus.REGISTERED || r.pushCapabilities != PushCapabilities.ADVERTISED
     }
 
     private suspend fun set(s: PushStatus, note: String?): PushStatus {

@@ -12,8 +12,13 @@ import android.graphics.BitmapFactory
  * not draw what it would sign.
  */
 object DraftPicture {
-    /** The largest side drawn: a big picture is at most the screen's width. */
-    const val MAX_PX = 1440
+    /**
+     * The largest side drawn. The bitmap travels in the notification's
+     * RemoteViews over binder (about 1 MB per transaction), so it is kept
+     * small: 480 px a side in RGB_565 is at most 450 KiB, and the view shows
+     * it at most 128 dp tall.
+     */
+    const val MAX_PX = 480
 
     /** The largest side read at all (an image muster accepted is far smaller). */
     const val MAX_SOURCE_PX = 16384
@@ -25,7 +30,10 @@ object DraftPicture {
         if (w <= 0 || h <= 0 || w > MAX_SOURCE_PX || h > MAX_SOURCE_PX) {
             null
         } else {
-            val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize(w, h, MAX_PX) }
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize(w, h, MAX_PX)
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
         }
     } catch (e: Exception) {

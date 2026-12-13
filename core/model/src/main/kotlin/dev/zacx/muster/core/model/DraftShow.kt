@@ -76,8 +76,7 @@ internal object DraftShowParser {
  * The buttons a card's notification draws, given what the phone drew of its
  * draft. A push with no `draft` is today's card: its buttons as sent. A
  * draft card's buttons appear only once [drawn] is exactly the draft the push
- * names (its text and every medium checked against the hashes, at most
- * [DraftShow.MAX_IMAGES] of them), and each then carries [drawn] to be
+ * names (its text and every medium checked against the hashes), and each then carries [drawn] to be
  * signed. Not drawn yet, or not drawn whole: no button at all — never a
  * Reject alone — and the tap opens the card.
  */
@@ -85,7 +84,9 @@ object DraftButtons {
     fun of(ask: AskPush, draft: DraftShow?, drawn: ShownDraft?): List<AskAction> {
         val buttons = ask.buttons()
         if (draft == null) return buttons
-        if (drawn == null || drawn != draft.asShown() || draft.media.size > DraftShow.MAX_IMAGES) return emptyList()
+        // How many images may be drawn is DraftFetch's one check (it reads
+        // nothing for more), so a [drawn] here is never of more.
+        if (drawn == null || drawn != draft.asShown()) return emptyList()
         return buttons.map { if (it.action == ActionId.ASK_ANSWER) it.copy(shown = drawn) else it }
     }
 }

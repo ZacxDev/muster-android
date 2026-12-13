@@ -35,19 +35,36 @@ object DraftFetch {
     /** The image types muster serves a phone (internal/api phoneImageTypes). */
     val IMAGE_TYPES = setOf("image/jpeg", "image/png", "image/webp")
 
-    fun fetch(api: DeviceApi, token: String, askId: Long, draft: DraftShow): FetchedDraft? {
-        if (draft.media.size > DraftShow.MAX_IMAGES) return null
+    fun fetch(api: DeviceApi, token: String, askId: Long, draft: DraftShow): FetchedDraft? =
+        (fetchOutcome(api, token, askId, draft) as? Outcome.Fetched)?.draft
+
+    /** What one attempt came to: [Outcome.Unreachable] (no answer at all) is worth another try; nothing else is. */
+    sealed interface Outcome {
+        class Fetched(val draft: FetchedDraft) : Outcome
+
+        /** muster refused, or what it sent is not the push's draft: nothing drawn, for good. */
+        data object Refused : Outcome
+
+        /** muster could not be reached (no network, Doze): try again when there is a network. */
+        data object Unreachable : Outcome
+    }
+
+    fun fetchOutcome(api: DeviceApi, token: String, askId: Long, draft: DraftShow): Outcome {
+        if (draft.media.size > DraftShow.MAX_IMAGES) return Outcome.Refused
         val id = askId.toString()
-        val d = (runCatching { api.decision(token, id) }.getOrNull() as? DeviceApi.Result.Ok)?.value ?: return null
-        if (d.id != askId || sha256(d.body.toByteArray(Charsets.UTF_8)) != draft.bodySha256 || d.bodySha256 != draft.bodySha256) return null
-        if (d.media.map { it.sha256 } != draft.media || d.media.any { it.contentType !in IMAGE_TYPES }) return null
+        val r = runCatching { api.decision(token, id) }.getOrNull()
+        if (r == null || (r is DeviceApi.Result.Failed && r.status == 0)) return Outcome.Unreachable
+        val d = (r as? DeviceApi.Result.Ok)?.value ?: return Outcome.Refused
+        if (d.id != askId || sha256(d.body.toByteArray(Charsets.UTF_8)) != draft.bodySha256 || d.bodySha256 != draft.bodySha256) return Outcome.Refused
+        if (d.media.map { it.sha256 } != draft.media || d.media.any { it.contentType !in IMAGE_TYPES }) return Outcome.Refused
         val images = draft.media.map { sum ->
-            val r = runCatching { api.decisionMedia(token, id, sum, MAX_IMAGE_BYTES) }.getOrNull()
-            val bytes = (r as? DeviceApi.Result.Ok)?.value ?: return null
-            if (sha256(bytes) != sum) return null
+            val m = runCatching { api.decisionMedia(token, id, sum, MAX_IMAGE_BYTES) }.getOrNull()
+            if (m == null || (m is DeviceApi.Result.Failed && m.status == 0)) return Outcome.Unreachable
+            val bytes = (m as? DeviceApi.Result.Ok)?.value ?: return Outcome.Refused
+            if (sha256(bytes) != sum) return Outcome.Refused
             bytes
         }
-        return FetchedDraft(d.body, images, draft.asShown())
+        return Outcome.Fetched(FetchedDraft(d.body, images, draft.asShown()))
     }
 
     internal fun sha256(b: ByteArray): String =

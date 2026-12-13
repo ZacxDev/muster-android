@@ -71,8 +71,6 @@ class DraftShowTest {
         val buttons = DraftButtons.of(ask, draft, drew)
         assertEquals(listOf("Approve" to drew, "Reject" to drew), buttons.map { it.answer to it.shown })
 
-        val twoImages = DraftShow(body, listOf(img, "5".repeat(64)))
-        assertEquals(emptyList<AskAction>(), DraftButtons.of(ask, twoImages, twoImages.asShown()))
 
         val plain = parse("")
         assertNull(plain.draft)

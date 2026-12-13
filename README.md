@@ -153,16 +153,23 @@ results are in [`docs/phase0-results.md`](docs/phase0-results.md).
   older muster, or a team's request) is the plain notification it was.
   An **officer's draft** (a post or a reply awaiting approval) whose card
   carries `draft` (0.4.7; the app advertises `draft_media` when it registers
-  for push, and registers again after an update so muster learns it) is
-  drawn first with no button; the app then reads the draft's whole text and
-  its one image through the card (`GET /api/device/decisions/{id}` and
-  `…/media/{sha256}`), hashes both, and only when every hash is the push's
-  redraws it in place, silently, with the image (BigPictureStyle; BigTextStyle
-  for a text-only draft) and **Approve** / **Reject**. Each tap goes through
-  the step-up prompt, whose description is the card's text, and signs the
-  answer together with the two hashes it drew (`muster-shown-v1`), so muster
-  approves exactly what was on the screen. A draft that could not be read,
-  checked or decoded keeps no button; its tap opens the card to review it.
+  for push, and on start re-sends its stored registration to every server
+  whose recorded capabilities differ, so muster learns it after an update) is
+  drawn first with no button. An expedited WorkManager job (it outlives the
+  push's process and waits for a network, so Doze delays the card rather than
+  failing it) reads the draft's whole text and its one image through the card
+  (`GET /api/device/decisions/{id}` and `…/media/{sha256}`), hashes both, and
+  only when every hash is the push's redraws it in place, silently: the image
+  over the whole text in a custom expanded view (a text-only draft in
+  BigTextStyle), with **Approve** / **Reject**. Only the load its own push
+  started may redraw it. On a lock screen that hides sensitive content it
+  shows the card's text only, with no image and no button (the drawn
+  notification is private; its public version is the card's text). Each tap
+  goes through the step-up prompt, whose description is the card's whole
+  text, and signs the answer together with the two hashes it drew
+  (`muster-shown-v1`), so muster approves exactly what was on the screen. A
+  draft that could not be read, checked or decoded keeps no button; its tap
+  opens the card to review it.
   The app builds the signed message itself and refuses a challenge whose
   message differs. A refusal (an expired challenge, a 4xx, no network) is
   written into the notification, buttons kept so the user can tap again; a

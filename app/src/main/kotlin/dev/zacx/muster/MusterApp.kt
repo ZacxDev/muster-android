@@ -21,17 +21,16 @@ import dev.zacx.muster.core.auth.TenantRecord
 import dev.zacx.muster.core.auth.TenantRepository
 import dev.zacx.muster.core.model.AskOutcome
 import dev.zacx.muster.core.net.DeviceApi
-import dev.zacx.muster.core.net.DraftFetch
 import dev.zacx.muster.core.net.InstanceApi
 import dev.zacx.muster.feature.notify.AndroidNotifier
 import dev.zacx.muster.feature.notify.Channels
-import dev.zacx.muster.feature.notify.DraftPicture
 import dev.zacx.muster.feature.push.PushRegistrar
 import dev.zacx.muster.feature.push.TenantPushRouter
 import dev.zacx.muster.feature.shell.TenantSessions
 import dev.zacx.muster.feature.shell.WebViewProfiles
 import dev.zacx.muster.feature.stepup.StepUpActivity
 import dev.zacx.muster.feature.stepup.StepUpHost
+import dev.zacx.muster.push.DraftDraw
 import dev.zacx.muster.push.MusterPushService
 import dev.zacx.muster.push.StaleSweeper
 import dev.zacx.muster.shell.ShellLocalState
@@ -117,7 +116,7 @@ class MusterApp : Application(), Configuration.Provider, StepUpHost {
         }.flowOn(Dispatchers.IO)
 
     /** Tenant [t]'s notifier: its label, colour and logo on every notification, its taps and buttons for it only. */
-    fun notifierFor(t: TenantRecord) = AndroidNotifier(
+    fun notifierFor(t: TenantRecord): AndroidNotifier = AndroidNotifier(
         this,
         t.notifyTenant(),
         action = { tag, i, title, path, a -> StepUpActivity.pendingIntent(this, t.id, tag, i, title, path, a) },
@@ -127,21 +126,15 @@ class MusterApp : Application(), Configuration.Provider, StepUpHost {
     )
 
     /**
-     * Tenant [t]'s draft reader: an officer draft's card's text and image,
-     * read through the card with THAT tenant's pairing only, checked against
-     * the push (DraftFetch) and decoded with bounds (DraftPicture), off the
-     * main thread. Unpaired: nothing drawn, so no button.
+     * Tenant [t]'s draft reader: an expedited job (DraftDrawWorker) that reads
+     * an officer draft's card's text and image with THAT tenant's pairing
+     * only, checks them against the push (DraftFetch), decodes the image with
+     * bounds (DraftPicture) and redraws the card — after the push's process
+     * and wake lock are gone, once there is a network.
      */
-    private fun draftLoaderFor(t: TenantRecord) = AndroidNotifier.DraftLoader { askId, draft, done ->
-        scope.launch(Dispatchers.IO) {
-            val drawn = runCatching {
-                val origin = t.device.origin ?: return@runCatching null
-                val token = t.device.token ?: return@runCatching null
-                val f = DraftFetch.fetch(DeviceApi(origin), token, askId, draft) ?: return@runCatching null
-                val picture = f.images.firstOrNull()?.let { DraftPicture.decode(it) ?: return@runCatching null }
-                AndroidNotifier.DrawnDraft(f.body, picture, f.shown)
-            }.getOrNull()
-            done(drawn)
+    private fun draftLoaderFor(t: TenantRecord): AndroidNotifier.DraftLoader = AndroidNotifier.DraftLoader { tag, key, payload ->
+        if (!DraftDraw.enqueue(WorkManager.getInstance(this), t.id, tag, key, payload)) {
+            notifierFor(t).showDrawn(tag, key, payload, null)
         }
     }
 
