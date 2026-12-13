@@ -76,13 +76,19 @@ data class AskPush(
     }
 }
 
-/** One resolved action. [answer] is the exact text an answer sends; null for Dismiss and a decision. */
+/**
+ * One resolved action. [answer] is the exact text an answer sends; null for
+ * Dismiss and a decision. [shown] is what the phone drew of an officer's
+ * draft, carried by an answer to that draft's card ([DraftButtons]) and
+ * signed with it; null on every other button.
+ */
 data class AskAction(
     val action: ActionId,
     val target: String,
     val label: String,
     val answer: String?,
     val kind: Kind,
+    val shown: ShownDraft? = null,
 ) {
     /** [DECISION]: a connector request's Approve or Deny (no text). */
     enum class Kind { OPTION, SUGGESTION, DISMISS, DECISION }

@@ -132,14 +132,16 @@ class DeviceApiTest {
     @Test
     fun putPushSendsTheSubscription() {
         server.enqueue(json(200, """{"ok":true}"""))
-        assertEquals(DeviceApi.Result.Ok(Unit), api.putPush(token, DeviceApi.PushRegistration("https://push.example.test/upX", "pk", "au")))
+        assertEquals(DeviceApi.Result.Ok(Unit), api.putPush(token, DeviceApi.PushRegistration("https://push.example.test/upX", "pk", "au", listOf("draft_media"))))
         val req = server.takeRequest()
         assertEquals("PUT", req.method)
         assertEquals("/api/device/push", req.url.encodedPath)
+        val b = Json.parseToJsonElement(req.body!!.utf8()).jsonObject
         assertEquals(
             mapOf("endpoint" to "https://push.example.test/upX", "p256dh" to "pk", "auth" to "au"),
-            Json.parseToJsonElement(req.body!!.utf8()).jsonObject.mapValues { it.value.jsonPrimitive.content },
+            (b - "capabilities").mapValues { it.value.jsonPrimitive.content },
         )
+        assertEquals("[\"draft_media\"]", b["capabilities"].toString())
     }
 
     /** Only muster's own device-token refusal (internal/api DeviceTokenRefusal) ends the pairing. */
@@ -150,7 +152,7 @@ class DeviceApiTest {
         server.enqueue(json(422, """{"error":"the push endpoint did not accept a test push (status 404)"}"""))
         assertEquals(
             DeviceApi.Result.Failed(422, "the push endpoint did not accept a test push (status 404)"),
-            api.putPush(token, DeviceApi.PushRegistration("https://push.example.test/upX", "pk", "au")),
+            api.putPush(token, DeviceApi.PushRegistration("https://push.example.test/upX", "pk", "au", emptyList())),
         )
     }
 

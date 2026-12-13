@@ -30,6 +30,7 @@ import dev.zacx.muster.feature.shell.TenantSessions
 import dev.zacx.muster.feature.shell.WebViewProfiles
 import dev.zacx.muster.feature.stepup.StepUpActivity
 import dev.zacx.muster.feature.stepup.StepUpHost
+import dev.zacx.muster.push.DraftDraw
 import dev.zacx.muster.push.MusterPushService
 import dev.zacx.muster.push.StaleSweeper
 import dev.zacx.muster.shell.ShellLocalState
@@ -115,13 +116,27 @@ class MusterApp : Application(), Configuration.Provider, StepUpHost {
         }.flowOn(Dispatchers.IO)
 
     /** Tenant [t]'s notifier: its label, colour and logo on every notification, its taps and buttons for it only. */
-    fun notifierFor(t: TenantRecord) = AndroidNotifier(
+    fun notifierFor(t: TenantRecord): AndroidNotifier = AndroidNotifier(
         this,
         t.notifyTenant(),
         action = { tag, i, title, path, a -> StepUpActivity.pendingIntent(this, t.id, tag, i, title, path, a) },
         branding = branding.notifyBranding(t),
+        drafts = draftLoaderFor(t),
         tap = { tag, path -> tapPendingIntent(this, t.id, tag, path) },
     )
+
+    /**
+     * Tenant [t]'s draft reader: an expedited job (DraftDrawWorker) that reads
+     * an officer draft's card's text and image with THAT tenant's pairing
+     * only, checks them against the push (DraftFetch), decodes the image with
+     * bounds (DraftPicture) and redraws the card — after the push's process
+     * and wake lock are gone, once there is a network.
+     */
+    private fun draftLoaderFor(t: TenantRecord): AndroidNotifier.DraftLoader = AndroidNotifier.DraftLoader { tag, key, payload ->
+        if (!DraftDraw.enqueue(WorkManager.getInstance(this), t.id, tag, key, payload)) {
+            notifierFor(t).showDrawn(tag, key, payload, null)
+        }
+    }
 
     override suspend fun stepUpPairing(tenant: String): StepUpHost.Pairing? {
         val r = tenants.read().byId(tenant)?.device ?: return null

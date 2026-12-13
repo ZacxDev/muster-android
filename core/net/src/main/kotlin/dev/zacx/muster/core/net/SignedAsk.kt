@@ -2,17 +2,20 @@ package dev.zacx.muster.core.net
 
 import dev.zacx.muster.core.model.ActionId
 import dev.zacx.muster.core.model.AskOutcome
+import dev.zacx.muster.core.model.ShownDraft
 import java.util.Base64
 
 /**
  * One tapped signed action: an ask's, or a connector request's Approve or
  * Deny. [answer] is the exact text an answer sends; null for a dismiss and a
- * connector decision, which carry none.
+ * connector decision, which carry none. [shown] is what the phone drew of an
+ * officer's draft, sent and signed with an answer to that draft's card.
  */
-data class AskRequest(val action: ActionId, val target: String, val answer: String?) {
+data class AskRequest(val action: ActionId, val target: String, val answer: String?, val shown: ShownDraft? = null) {
     init {
         require(action in SIGNED) { "not a signed action muster routes" }
         require((action == ActionId.ASK_ANSWER) == (answer != null)) { "an answer carries its text; a dismiss or a decision none" }
+        require(shown == null || action == ActionId.ASK_ANSWER) { "only an answer carries what the phone drew" }
     }
 
     /** A connector request's Approve or Deny (not an ask's action). */
@@ -23,8 +26,13 @@ data class AskRequest(val action: ActionId, val target: String, val answer: Stri
         val SIGNED = setOf(ActionId.ASK_ANSWER, ActionId.ASK_DISMISS, ActionId.CONNECTOR_APPROVE, ActionId.CONNECTOR_DENY)
     }
 
-    /** The answer's hash as the challenge binds it, or null for a dismiss. */
-    val textSha256: String? get() = answer?.let { DeviceActionMessage.textSha256(it) }
+    /**
+     * The hash the challenge binds: of the answer, or — when it carries what
+     * the phone drew — of [DeviceActionMessage.shownText]; null for a dismiss.
+     */
+    val textSha256: String? get() = answer?.let { a ->
+        DeviceActionMessage.textSha256(shown?.let { DeviceActionMessage.shownText(a, it) } ?: a)
+    }
 }
 
 /**
@@ -65,7 +73,7 @@ class SignedAsk(private val api: DeviceApi, private val token: String) {
 
     fun send(req: AskRequest, nonce: String, signatureDer: ByteArray): AskOutcome {
         val sig = Base64.getEncoder().encodeToString(signatureDer)
-        return outcomeOf(api.askAction(token, req.action, req.target, nonce, sig, req.answer), req.isConnector)
+        return outcomeOf(api.askAction(token, req.action, req.target, nonce, sig, req.answer, req.shown), req.isConnector)
     }
 
     companion object {

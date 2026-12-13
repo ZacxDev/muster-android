@@ -48,6 +48,21 @@ data class DeviceRecord(
     @SerialName("push_hosts") val pushHosts: List<String> = emptyList(),
     @SerialName("push_status") val pushStatus: PushStatus = PushStatus.NONE,
     @SerialName("push_note") val pushNote: String? = null,
+    /**
+     * The capabilities the last accepted push registration advertised
+     * (muster internal/push Caps). A build that advertises others registers
+     * again, so muster learns what this app can show.
+     */
+    @SerialName("push_capabilities") val pushCapabilities: List<String> = emptyList(),
+    /**
+     * The last push registration muster accepted (its endpoint and key set),
+     * so an updated app can send its new capabilities again without waiting
+     * on the distributor (PushRegistrar.readvertise). Kept in this sealed
+     * store like the credential; null until a registration by 0.4.7 or later.
+     */
+    @SerialName("push_endpoint") val pushEndpoint: String? = null,
+    @SerialName("push_p256dh") val pushP256dh: String? = null,
+    @SerialName("push_auth") val pushAuth: String? = null,
 ) {
     val paired: Boolean get() = token != null
 

@@ -3,6 +3,7 @@ package dev.zacx.muster.feature.push
 import dev.zacx.muster.core.auth.DeviceRecord
 import dev.zacx.muster.core.auth.DeviceStore
 import dev.zacx.muster.core.auth.PushStatus
+import dev.zacx.muster.core.model.PushCapabilities
 import dev.zacx.muster.core.net.DeviceApi
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -54,9 +55,9 @@ object PushHostCheck {
  * - [refreshConfig] reads `/api/device/config`, records the operator push
  *   hosts and hands back the VAPID key to register with; a 401 there means
  *   muster ended this pairing, and the phone forgets it.
- * - [onNewEndpoint] runs the push-host check and then `PUT /api/device/push`,
- *   which muster accepts only after its own test push to the endpoint got a
- *   2xx.
+ * - [onNewEndpoint] runs the push-host check and then `PUT /api/device/push`
+ *   with what this app can show ([PushCapabilities.ADVERTISED]), which muster
+ *   accepts only after its own test push to the endpoint got a 2xx.
  * - [onUnregistered] tells muster to drop the registration.
  *
  * The Android side (UnifiedPush.register, the PushService) is a thin layer in
@@ -133,13 +134,63 @@ class PushRegistrar(
             PushHostCheck.Verdict.Ok -> Unit
         }
         set(PushStatus.REGISTERING, null)
-        return when (val res = withContext(io) { api(origin).putPush(token, DeviceApi.PushRegistration(endpoint, p256dh, auth)) }) {
+        val reg = DeviceApi.PushRegistration(endpoint, p256dh, auth, PushCapabilities.ADVERTISED)
+        return when (val res = withContext(io) { api(origin).putPush(token, reg) }) {
             is DeviceApi.Result.Ok -> {
-                store.update { it.copy(pushStatus = PushStatus.REGISTERED, pushNote = null) }
+                store.update {
+                    it.copy(
+                        pushStatus = PushStatus.REGISTERED, pushNote = null, pushCapabilities = reg.capabilities,
+                        pushEndpoint = endpoint, pushP256dh = p256dh, pushAuth = auth,
+                    )
+                }
                 PushStatus.REGISTERED
             }
             DeviceApi.Result.Revoked -> { forget(); PushStatus.NONE }
             is DeviceApi.Result.Failed -> set(PushStatus.REFUSED, "muster refused this phone's push registration: ${res.message}")
+        }
+    }
+
+    /** What [readvertise] did. */
+    enum class Readvertise {
+        /** Nothing to do: not paired, not registered, or muster already has this build's capabilities. */
+        CURRENT,
+
+        /** The stored registration was sent again with this build's capabilities, and muster kept it. */
+        SENT,
+
+        /** No stored registration to send (registered by an older build): register with the distributor. */
+        NEEDS_DISTRIBUTOR,
+
+        /** muster refused it, could not be reached, or ended the pairing. */
+        FAILED,
+    }
+
+    /**
+     * When the app starts: if muster has another capability set than this
+     * build advertises, `PUT /api/device/push` again with the STORED
+     * registration and this build's capabilities — for every tenant, the one
+     * in view or not, and without waiting for the distributor to hand the
+     * endpoint over again. A registration made by an older build stored no
+     * endpoint: [Readvertise.NEEDS_DISTRIBUTOR], and the caller registers
+     * with the distributor (whose answer runs [onNewEndpoint]).
+     */
+    suspend fun readvertise(): Readvertise {
+        val r = store.read()
+        val (origin, token) = r.origin to r.token
+        if (origin == null || token == null || r.pushStatus != PushStatus.REGISTERED) return Readvertise.CURRENT
+        if (r.pushCapabilities == PushCapabilities.ADVERTISED) return Readvertise.CURRENT
+        val endpoint = r.pushEndpoint
+        val p256dh = r.pushP256dh
+        val auth = r.pushAuth
+        if (endpoint == null || p256dh == null || auth == null) return Readvertise.NEEDS_DISTRIBUTOR
+        val reg = DeviceApi.PushRegistration(endpoint, p256dh, auth, PushCapabilities.ADVERTISED)
+        return when (withContext(io) { api(origin).putPush(token, reg) }) {
+            is DeviceApi.Result.Ok -> {
+                store.update { it.copy(pushCapabilities = reg.capabilities) }
+                Readvertise.SENT
+            }
+            DeviceApi.Result.Revoked -> { forget(); Readvertise.FAILED }
+            is DeviceApi.Result.Failed -> Readvertise.FAILED
         }
     }
 

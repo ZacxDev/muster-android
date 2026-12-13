@@ -9,14 +9,18 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.os.Build
 import android.os.Bundle
+import android.widget.RemoteViews
 import androidx.core.content.ContextCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import dev.zacx.muster.core.model.AskAction
 import dev.zacx.muster.core.model.AskOutcome
 import dev.zacx.muster.core.model.AskPush
+import dev.zacx.muster.core.model.DraftButtons
 import dev.zacx.muster.core.model.NotificationSink
 import dev.zacx.muster.core.model.PayloadV2
+import dev.zacx.muster.core.model.ShownDraft
+import java.util.UUID
 
 /**
  * Draws payload-v2 notifications.
@@ -31,6 +35,13 @@ import dev.zacx.muster.core.model.PayloadV2
  *   buttons show on the lock screen (a tap still needs the unlock and the
  *   step-up key). Everything else is VISIBILITY_PRIVATE with a public version
  *   of the same lines.
+ * - 🔴 An officer draft's card (`draft` in the payload, [DraftShow]) is drawn
+ *   first WITHOUT buttons; [drafts] reads its whole text and its image through
+ *   the card and checks both against the push's hashes, and only then is it
+ *   redrawn in place ([showDrawn]) with the text, the image and the card's
+ *   buttons, each carrying the hashes drawn ([DraftButtons]). A draft that
+ *   could not be read, checked or decoded keeps no button: its tap opens the
+ *   card.
  * - An ask's buttons ([AskPush.buttons]) are PendingIntents from [action],
  *   which the app module points straight at the step-up activity. A
  *   connector request's Approve and Deny are drawn the same way, and its
@@ -72,6 +83,8 @@ class AndroidNotifier(
     private val action: ActionIntents? = null,
     /** This tenant's logo; null shows none. */
     private val branding: NotifyBranding? = null,
+    /** Reads and checks an officer draft's card's draft; null: such a card never gets a button. */
+    private val drafts: DraftLoader? = null,
     /** The user's dismissals (respect the swipe). */
     private val dismissed: DismissedTags = DismissedTags.of(context),
     private val tap: (tag: String, path: String?) -> PendingIntent,
@@ -85,6 +98,25 @@ class AndroidNotifier(
 
     /** The large icon, or null; a failing lookup is no icon, never a lost notification. */
     private fun largeIcon(): Bitmap? = runCatching { branding?.largeIcon() }.getOrNull()
+
+    /**
+     * What the phone drew of an officer draft's card: the draft's whole
+     * [body], its [picture] (null for a text-only draft), and [shown], the
+     * hashes of exactly those, which the card's buttons carry to be signed.
+     */
+    class DrawnDraft(val body: String, val picture: Bitmap?, val shown: ShownDraft)
+
+    /**
+     * Starts reading the draft of the card [payload] (core/net DraftFetch),
+     * checking it and decoding its image as WORK THAT OUTLIVES THE PUSH (the
+     * app's expedited DraftDrawWorker: the push's wake lock is gone when
+     * onMessage returns, and Doze holds the network until a window). The work
+     * ends by calling [showDrawn] with [tag], [key] and what it drew — or
+     * null: nothing drawn, so no button.
+     */
+    fun interface DraftLoader {
+        fun load(tag: String, key: String, payload: PayloadV2)
+    }
 
     /** Builds the PendingIntent for button [index] of the notification under [tag]. */
     fun interface ActionIntents {
@@ -123,18 +155,97 @@ class AndroidNotifier(
             .setAutoCancel(true)
             .addExtras(Bundle().apply { putString(EXTRA_QUESTION, payload.body) })
         val ask = payload.ask
+        val draft = payload.draft
+        // A draft card's load key: only the load this push started may
+        // redraw it (showDrawn), never a slower one of an older push.
+        val key = if (ask != null && draft != null) UUID.randomUUID().toString() else null
+        key?.let { b.addExtras(Bundle().apply { putString(EXTRA_DRAFT_KEY, it) }) }
         if (ask != null) {
             b.setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            val intents = action
-            if (intents != null) {
-                ask.buttons().forEachIndexed { i, a ->
-                    b.addAction(NotificationCompat.Action.Builder(0, a.label, intents.intent(tag, i, payload.title, payload.path, a)).build())
-                }
-            }
+            // An officer draft's card: no button until its draft is drawn
+            // (DraftButtons), below.
+            addButtons(b, tag, payload, ask, null)
         } else {
             b.setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setPublicVersion(base(channel, payload, icon).build())
         }
+        post(nm, tag, b.build())
+        if (key != null) {
+            val loader = drafts
+            if (loader == null) showDrawn(tag, key, payload, null) else loader.load(tag, key, payload)
+        }
+    }
+
+    /** [ask]'s buttons on [b], as [DraftButtons] allows them given what was [drawn]. */
+    private fun addButtons(b: NotificationCompat.Builder, tag: String, payload: PayloadV2, ask: AskPush, drawn: ShownDraft?) {
+        val intents = action ?: return
+        DraftButtons.of(ask, payload.draft, drawn).forEachIndexed { i, a ->
+            b.addAction(NotificationCompat.Action.Builder(0, a.label, intents.intent(tag, i, payload.title, payload.path, a)).build())
+        }
+    }
+
+    /**
+     * An officer draft's card, once its draft was read ([DraftLoader]):
+     * redrawn in place WITHOUT alerting again, with the card's buttons, each
+     * carrying [drawn]'s hashes.
+     *
+     * - 🔴 THE WHOLE TEXT WITH THE IMAGE. No standard style shows a big
+     *   picture AND several lines of text (BigPictureStyle's summary is one
+     *   line), so a draft with an image is a DecoratedCustomViewStyle whose
+     *   expanded view is the image (at most [DRAFT_PICTURE_MAX_DP] tall) over
+     *   the draft's text in a TextView with no line limit; collapsed it is the
+     *   text's first line. A text-only draft is BigTextStyle.
+     * - 🔴 LOCKED, THE CARD'S TEXT ONLY (owner decision 2026-12-13, "Hide
+     *   image when locked"): the drawn notification is VISIBILITY_PRIVATE, and
+     *   its public version — what a lock screen that hides sensitive content
+     *   shows — is the card's text as muster sent it, with no image and no
+     *   button. The phone's own lock-screen setting decides which one shows.
+     * - [drawn] null (not read, not the push's, not decodable): the card's
+     *   text as sent, a line saying to open it, and NO button (public, as the
+     *   first drawing was).
+     * - Only while THIS push's notification still shows ([key]): a swipe, a
+     *   withdrawal, a tapped button or a newer push of the tag meanwhile is
+     *   never undone by a slower load.
+     */
+    fun showDrawn(tag: String, key: String, payload: PayloadV2, drawn: DrawnDraft?) {
+        val ask = payload.ask ?: return
+        val shown = active(tag) ?: return
+        if (shown.extras?.getString(EXTRA_DRAFT_KEY) != key) return
+        val nm = NotificationManagerCompat.from(context)
+        Channels.ensure(context, tenant)
+        val channel = tenant.channel(Channels.forType(payload.type))
+        val icon = largeIcon()
+        val text = drawn?.body ?: (payload.body + "\n\n" + DRAFT_NOT_LOADED)
+        val b = base(channel, payload, icon)
+            .setContentText(text)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setContentIntent(tap(tag, payload.path))
+            .setDeleteIntent(DismissedTags.deleteIntent(context, tag))
+            .setAutoCancel(true)
+            .addExtras(
+                Bundle().apply {
+                    putString(EXTRA_QUESTION, text)
+                    putString(EXTRA_DRAFT_KEY, key)
+                },
+            )
+        val picture = drawn?.picture
+        if (picture != null) {
+            val rv = RemoteViews(context.packageName, R.layout.muster_draft_expanded)
+            rv.setImageViewBitmap(R.id.draft_picture, picture)
+            rv.setTextViewText(R.id.draft_text, text)
+            b.setStyle(NotificationCompat.DecoratedCustomViewStyle()).setCustomBigContentView(rv)
+        } else {
+            b.setStyle(NotificationCompat.BigTextStyle().bigText(text))
+        }
+        if (drawn != null) {
+            // The card's text as muster sent it, no image, no button: what a
+            // lock screen that hides sensitive content shows.
+            b.setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(base(channel, payload, icon).build())
+        } else {
+            b.setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+        }
+        addButtons(b, tag, payload, ask, drawn?.shown)
         post(nm, tag, b.build())
     }
 
@@ -170,6 +281,11 @@ class AndroidNotifier(
         val text = if (question.isNullOrEmpty()) message else "$message\n\n$question"
         val n = if (shown != null && outcome is AskOutcome.Failed) {
             // The same notification, buttons and all, with the reason first.
+            // A drawn draft keeps its image: its custom expanded view is the
+            // notification's own and survives the style (a BigTextStyle does
+            // not inline a custom view, so build() keeps the existing one),
+            // and so do its lock-screen version and its buttons' hashes
+            // (DraftCardTest.aFailedTapKeepsTheImageItsButtonsSign).
             Notification.Builder.recoverBuilder(context, shown)
                 .setContentText(message)
                 .setStyle(Notification.BigTextStyle().bigText(text))
@@ -279,6 +395,15 @@ class AndroidNotifier(
 
         /** The extra holding the body as muster sent it, for an outcome's text. */
         private const val EXTRA_QUESTION = "dev.zacx.muster.QUESTION"
+
+        /** The extra naming the load a draft card's push started (showDrawn redraws only for it). */
+        const val EXTRA_DRAFT_KEY = "dev.zacx.muster.DRAFT_KEY"
+
+        /** The tallest the draft's image is drawn in the expanded notification. */
+        const val DRAFT_PICTURE_MAX_DP = 128
+
+        /** Follows a draft card's text when its draft could not be drawn: it has no button. */
+        const val DRAFT_NOT_LOADED = "Open it to review: this phone could not show the whole draft."
 
         /**
          * A re-push of the same tag marked `update` (an ask's suggested
