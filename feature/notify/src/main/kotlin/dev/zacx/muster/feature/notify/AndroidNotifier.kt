@@ -15,8 +15,11 @@ import androidx.core.app.NotificationManagerCompat
 import dev.zacx.muster.core.model.AskAction
 import dev.zacx.muster.core.model.AskOutcome
 import dev.zacx.muster.core.model.AskPush
+import dev.zacx.muster.core.model.DraftButtons
+import dev.zacx.muster.core.model.DraftShow
 import dev.zacx.muster.core.model.NotificationSink
 import dev.zacx.muster.core.model.PayloadV2
+import dev.zacx.muster.core.model.ShownDraft
 
 /**
  * Draws payload-v2 notifications.
@@ -31,6 +34,13 @@ import dev.zacx.muster.core.model.PayloadV2
  *   buttons show on the lock screen (a tap still needs the unlock and the
  *   step-up key). Everything else is VISIBILITY_PRIVATE with a public version
  *   of the same lines.
+ * - 🔴 An officer draft's card (`draft` in the payload, [DraftShow]) is drawn
+ *   first WITHOUT buttons; [drafts] reads its whole text and its image through
+ *   the card and checks both against the push's hashes, and only then is it
+ *   redrawn in place ([showDrawn]) with the text, the image and the card's
+ *   buttons, each carrying the hashes drawn ([DraftButtons]). A draft that
+ *   could not be read, checked or decoded keeps no button: its tap opens the
+ *   card.
  * - An ask's buttons ([AskPush.buttons]) are PendingIntents from [action],
  *   which the app module points straight at the step-up activity. A
  *   connector request's Approve and Deny are drawn the same way, and its
@@ -72,6 +82,8 @@ class AndroidNotifier(
     private val action: ActionIntents? = null,
     /** This tenant's logo; null shows none. */
     private val branding: NotifyBranding? = null,
+    /** Reads and checks an officer draft's card's draft; null: such a card never gets a button. */
+    private val drafts: DraftLoader? = null,
     /** The user's dismissals (respect the swipe). */
     private val dismissed: DismissedTags = DismissedTags.of(context),
     private val tap: (tag: String, path: String?) -> PendingIntent,
@@ -85,6 +97,22 @@ class AndroidNotifier(
 
     /** The large icon, or null; a failing lookup is no icon, never a lost notification. */
     private fun largeIcon(): Bitmap? = runCatching { branding?.largeIcon() }.getOrNull()
+
+    /**
+     * What the phone drew of an officer draft's card: the draft's whole
+     * [body], its [picture] (null for a text-only draft), and [shown], the
+     * hashes of exactly those, which the card's buttons carry to be signed.
+     */
+    class DrawnDraft(val body: String, val picture: Bitmap?, val shown: ShownDraft)
+
+    /**
+     * Reads card [askId]'s draft, checks it against [draft] (core/net
+     * DraftFetch) and decodes its image, OFF the main thread, then calls
+     * [done] once: with what it drew, or null when anything failed.
+     */
+    fun interface DraftLoader {
+        fun load(askId: Long, draft: DraftShow, done: (DrawnDraft?) -> Unit)
+    }
 
     /** Builds the PendingIntent for button [index] of the notification under [tag]. */
     fun interface ActionIntents {
@@ -125,16 +153,62 @@ class AndroidNotifier(
         val ask = payload.ask
         if (ask != null) {
             b.setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            val intents = action
-            if (intents != null) {
-                ask.buttons().forEachIndexed { i, a ->
-                    b.addAction(NotificationCompat.Action.Builder(0, a.label, intents.intent(tag, i, payload.title, payload.path, a)).build())
-                }
-            }
+            // An officer draft's card: no button until its draft is drawn
+            // (DraftButtons), below.
+            addButtons(b, tag, payload, ask, null)
         } else {
             b.setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setPublicVersion(base(channel, payload, icon).build())
         }
+        post(nm, tag, b.build())
+        val draft = payload.draft
+        if (ask != null && draft != null) {
+            val loader = drafts
+            if (loader == null) {
+                showDrawn(tag, payload, null)
+            } else {
+                loader.load(ask.id, draft) { drawn -> showDrawn(tag, payload, drawn) }
+            }
+        }
+    }
+
+    /** [ask]'s buttons on [b], as [DraftButtons] allows them given what was [drawn]. */
+    private fun addButtons(b: NotificationCompat.Builder, tag: String, payload: PayloadV2, ask: AskPush, drawn: ShownDraft?) {
+        val intents = action ?: return
+        DraftButtons.of(ask, payload.draft, drawn).forEachIndexed { i, a ->
+            b.addAction(NotificationCompat.Action.Builder(0, a.label, intents.intent(tag, i, payload.title, payload.path, a)).build())
+        }
+    }
+
+    /**
+     * An officer draft's card, once its draft was read ([DraftLoader]):
+     * redrawn in place WITHOUT alerting again — the draft's whole text and its
+     * image (BigPictureStyle; BigTextStyle for a text-only draft), and the
+     * card's buttons, each carrying [drawn]'s hashes. [drawn] null (not read,
+     * not the push's, not decodable): the card's text as sent, a line saying
+     * to open it, and NO button. Only while its notification still shows: a
+     * swipe, a withdrawal or a tapped button meanwhile is never undone.
+     */
+    internal fun showDrawn(tag: String, payload: PayloadV2, drawn: DrawnDraft?) {
+        val ask = payload.ask ?: return
+        if (active(tag) == null) return
+        val nm = NotificationManagerCompat.from(context)
+        val channel = tenant.channel(Channels.forType(payload.type))
+        val text = drawn?.body ?: (payload.body + "\n\n" + DRAFT_NOT_LOADED)
+        val b = base(channel, payload, largeIcon())
+            .setContentText(text)
+            .setStyle(
+                drawn?.picture?.let { NotificationCompat.BigPictureStyle().bigPicture(it).setSummaryText(text) }
+                    ?: NotificationCompat.BigTextStyle().bigText(text),
+            )
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setContentIntent(tap(tag, payload.path))
+            .setDeleteIntent(DismissedTags.deleteIntent(context, tag))
+            .setAutoCancel(true)
+            .addExtras(Bundle().apply { putString(EXTRA_QUESTION, text) })
+        addButtons(b, tag, payload, ask, drawn?.shown)
         post(nm, tag, b.build())
     }
 
@@ -279,6 +353,9 @@ class AndroidNotifier(
 
         /** The extra holding the body as muster sent it, for an outcome's text. */
         private const val EXTRA_QUESTION = "dev.zacx.muster.QUESTION"
+
+        /** Follows a draft card's text when its draft could not be drawn: it has no button. */
+        const val DRAFT_NOT_LOADED = "Open it to review: this phone could not show the whole draft."
 
         /**
          * A re-push of the same tag marked `update` (an ask's suggested

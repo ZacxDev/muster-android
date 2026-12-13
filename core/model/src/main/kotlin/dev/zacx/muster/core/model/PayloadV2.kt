@@ -23,8 +23,9 @@ import java.nio.charset.CodingErrorAction
  * decision "Full text always"). The app shows them as sent and adds nothing.
  *
  * The app reads `v`, `type`, `id`, `tag`, `title`, `body`, `url`, and for an
- * `attention` ask `ask`, `actions` and `update` (muster docs/design/android.md,
- * "The signed ask actions, as built"); for a `connector` request its
+ * `attention` ask `ask`, `actions`, `update` and, on an officer draft's card,
+ * `draft` ([DraftShow]) (muster docs/design/android.md, "The signed ask
+ * actions, as built"); for a `connector` request its
  * `actions` (Approve and Deny: "The signed connector actions, as built"). `conv` and `state` are not sent yet; a
  * field the app does not know is ignored, never acted on.
  */
@@ -45,6 +46,12 @@ data class PayloadV2(
      * safe direction.
      */
     val update: Boolean = false,
+    /**
+     * An officer draft's card for a phone that draws drafts ([DraftShow]):
+     * the hashes the drawn draft must match before any button is offered.
+     * Read only on an `attention` push with an `ask`; null otherwise.
+     */
+    val draft: DraftShow? = null,
 ) {
     companion object {
         /**
@@ -137,7 +144,8 @@ object PayloadV2Parser {
                     ConnectorPushParser.TYPE -> ConnectorPushParser.parse(id, obj["actions"])
                     else -> null
                 }
-                Push.Show(PayloadV2(type, id, tag, title, body, MusterPath.parse(str(obj, "url")), ask, update))
+                val draft = if (type == AskPush.TYPE && ask != null) DraftShowParser.parse(obj["draft"]) else null
+                Push.Show(PayloadV2(type, id, tag, title, body, MusterPath.parse(str(obj, "url")), ask, update, draft))
             }
         }
     }

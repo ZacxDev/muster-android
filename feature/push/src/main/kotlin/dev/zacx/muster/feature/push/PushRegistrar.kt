@@ -3,6 +3,7 @@ package dev.zacx.muster.feature.push
 import dev.zacx.muster.core.auth.DeviceRecord
 import dev.zacx.muster.core.auth.DeviceStore
 import dev.zacx.muster.core.auth.PushStatus
+import dev.zacx.muster.core.model.PushCapabilities
 import dev.zacx.muster.core.net.DeviceApi
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -54,9 +55,9 @@ object PushHostCheck {
  * - [refreshConfig] reads `/api/device/config`, records the operator push
  *   hosts and hands back the VAPID key to register with; a 401 there means
  *   muster ended this pairing, and the phone forgets it.
- * - [onNewEndpoint] runs the push-host check and then `PUT /api/device/push`,
- *   which muster accepts only after its own test push to the endpoint got a
- *   2xx.
+ * - [onNewEndpoint] runs the push-host check and then `PUT /api/device/push`
+ *   with what this app can show ([PushCapabilities.ADVERTISED]), which muster
+ *   accepts only after its own test push to the endpoint got a 2xx.
  * - [onUnregistered] tells muster to drop the registration.
  *
  * The Android side (UnifiedPush.register, the PushService) is a thin layer in
@@ -133,9 +134,10 @@ class PushRegistrar(
             PushHostCheck.Verdict.Ok -> Unit
         }
         set(PushStatus.REGISTERING, null)
-        return when (val res = withContext(io) { api(origin).putPush(token, DeviceApi.PushRegistration(endpoint, p256dh, auth)) }) {
+        val reg = DeviceApi.PushRegistration(endpoint, p256dh, auth, PushCapabilities.ADVERTISED)
+        return when (val res = withContext(io) { api(origin).putPush(token, reg) }) {
             is DeviceApi.Result.Ok -> {
-                store.update { it.copy(pushStatus = PushStatus.REGISTERED, pushNote = null) }
+                store.update { it.copy(pushStatus = PushStatus.REGISTERED, pushNote = null, pushCapabilities = reg.capabilities) }
                 PushStatus.REGISTERED
             }
             DeviceApi.Result.Revoked -> { forget(); PushStatus.NONE }
@@ -154,6 +156,17 @@ class PushRegistrar(
 
     suspend fun onRegistrationFailed(reason: String) {
         set(PushStatus.REFUSED, "The push distributor refused to register muster ($reason).")
+    }
+
+    companion object {
+        /**
+         * Whether [r]'s push should be registered (again) when the app opens:
+         * it is not registered, or its last registration advertised other
+         * capabilities than this build's — an app updated to one that draws
+         * drafts tells muster so, without the user doing anything.
+         */
+        fun needsRegistering(r: DeviceRecord): Boolean =
+            r.pushStatus != PushStatus.REGISTERED || r.pushCapabilities != PushCapabilities.ADVERTISED
     }
 
     private suspend fun set(s: PushStatus, note: String?): PushStatus {

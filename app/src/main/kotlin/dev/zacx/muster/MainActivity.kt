@@ -41,7 +41,6 @@ import androidx.lifecycle.lifecycleScope
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import dev.zacx.muster.core.auth.Pairing
-import dev.zacx.muster.core.auth.PushStatus
 import dev.zacx.muster.core.auth.TenantRecord
 import dev.zacx.muster.core.auth.TenantRepository
 import dev.zacx.muster.core.model.MusterPath
@@ -449,7 +448,7 @@ class MainActivity : ComponentActivity() {
         StartupProbe.mark("webview.loadUrl")
         wv.loadUrl(target)
         refreshSsoOriginsInBackground(t, byRefresh)
-        if (t.device.paired) refreshPush(t.id, registerIfNeeded = t.device.pushStatus != PushStatus.REGISTERED)
+        if (t.device.paired) refreshPush(t.id, registerIfNeeded = PushRegistrar.needsRegistering(t.device))
     }
 
     /** The switcher's pick: [id] becomes the tenant in view, and the shell reloads on its server. */

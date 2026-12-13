@@ -9,6 +9,7 @@ import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -69,6 +70,25 @@ class PushRegistrarTest {
         val req = server.takeRequest()
         assertEquals("PUT /api/device/push", "${req.method} ${req.url.encodedPath}")
         assertEquals(PushStatus.REGISTERED, store.value.pushStatus)
+    }
+
+    /**
+     * The registration says what this app can show, and the record keeps it:
+     * an app updated to one that advertises other capabilities registers
+     * again when it opens (needsRegistering), so muster learns it.
+     */
+    @Test
+    fun theRegistrationAdvertisesWhatThisAppShowsAndAnUpdateRegistersAgain() = runTest {
+        server.enqueue(json(200, """{"ok":true}"""))
+        val store = InMemoryDeviceStore(paired())
+        assertEquals(PushStatus.REGISTERED, registrar(store).onNewEndpoint("https://push.example.test/upAbC", "pk", "au"))
+        val body = server.takeRequest().body!!.utf8()
+        assertTrue(body, body.contains(""""capabilities":["draft_media"]"""))
+        assertEquals(listOf("draft_media"), store.value.pushCapabilities)
+        assertFalse(PushRegistrar.needsRegistering(store.value))
+        // Registered by an older build, which advertised nothing.
+        assertTrue(PushRegistrar.needsRegistering(store.value.copy(pushCapabilities = emptyList())))
+        assertTrue(PushRegistrar.needsRegistering(store.value.copy(pushStatus = PushStatus.REFUSED)))
     }
 
     /** No public key set: the phone could not decrypt, so nothing is registered. */

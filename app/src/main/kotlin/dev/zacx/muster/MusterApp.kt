@@ -21,9 +21,11 @@ import dev.zacx.muster.core.auth.TenantRecord
 import dev.zacx.muster.core.auth.TenantRepository
 import dev.zacx.muster.core.model.AskOutcome
 import dev.zacx.muster.core.net.DeviceApi
+import dev.zacx.muster.core.net.DraftFetch
 import dev.zacx.muster.core.net.InstanceApi
 import dev.zacx.muster.feature.notify.AndroidNotifier
 import dev.zacx.muster.feature.notify.Channels
+import dev.zacx.muster.feature.notify.DraftPicture
 import dev.zacx.muster.feature.push.PushRegistrar
 import dev.zacx.muster.feature.push.TenantPushRouter
 import dev.zacx.muster.feature.shell.TenantSessions
@@ -120,8 +122,28 @@ class MusterApp : Application(), Configuration.Provider, StepUpHost {
         t.notifyTenant(),
         action = { tag, i, title, path, a -> StepUpActivity.pendingIntent(this, t.id, tag, i, title, path, a) },
         branding = branding.notifyBranding(t),
+        drafts = draftLoaderFor(t),
         tap = { tag, path -> tapPendingIntent(this, t.id, tag, path) },
     )
+
+    /**
+     * Tenant [t]'s draft reader: an officer draft's card's text and image,
+     * read through the card with THAT tenant's pairing only, checked against
+     * the push (DraftFetch) and decoded with bounds (DraftPicture), off the
+     * main thread. Unpaired: nothing drawn, so no button.
+     */
+    private fun draftLoaderFor(t: TenantRecord) = AndroidNotifier.DraftLoader { askId, draft, done ->
+        scope.launch(Dispatchers.IO) {
+            val drawn = runCatching {
+                val origin = t.device.origin ?: return@runCatching null
+                val token = t.device.token ?: return@runCatching null
+                val f = DraftFetch.fetch(DeviceApi(origin), token, askId, draft) ?: return@runCatching null
+                val picture = f.images.firstOrNull()?.let { DraftPicture.decode(it) ?: return@runCatching null }
+                AndroidNotifier.DrawnDraft(f.body, picture, f.shown)
+            }.getOrNull()
+            done(drawn)
+        }
+    }
 
     override suspend fun stepUpPairing(tenant: String): StepUpHost.Pairing? {
         val r = tenants.read().byId(tenant)?.device ?: return null

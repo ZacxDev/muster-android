@@ -1,6 +1,7 @@
 package dev.zacx.muster.core.net
 
 import dev.zacx.muster.core.model.ActionId
+import dev.zacx.muster.core.model.ShownDraft
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.json.Json
@@ -201,8 +202,20 @@ class DeviceApi(
         json.decodeFromString(Config.serializer(), it)
     }
 
+    /**
+     * A push registration. [capabilities] is what this app can show (muster
+     * internal/push Caps): muster offers a draft's Approve with its image and
+     * whole text only to a phone that says it draws them. ⚠ NO DEFAULT: this
+     * Json does not encode a property equal to its default, so a defaulted
+     * list would never reach muster.
+     */
     @Serializable
-    data class PushRegistration(val endpoint: String, val p256dh: String, val auth: String)
+    data class PushRegistration(
+        val endpoint: String,
+        val p256dh: String,
+        val auth: String,
+        val capabilities: List<String>,
+    )
 
     /** Registers this phone's UnifiedPush endpoint. muster sends it a test push first. */
     fun putPush(token: String, reg: PushRegistration): Result<Unit> = call(
@@ -276,7 +289,13 @@ class DeviceApi(
     }
 
     @Serializable
-    private data class ActionRequest(val nonce: String, val signature: String, val answer: String? = null)
+    private data class Shown(
+        @SerialName("body_sha256") val bodySha256: String,
+        @SerialName("media_sha256") val mediaSha256: List<String>,
+    )
+
+    @Serializable
+    private data class ActionRequest(val nonce: String, val signature: String, val answer: String? = null, val shown: Shown? = null)
 
     /**
      * The signed action (an ask's, or a connector request's Approve or
@@ -284,12 +303,83 @@ class DeviceApi(
      * [target]) with the challenge's nonce, the base64 DER signature and,
      * for an answer, the exact answer text.
      */
-    fun askAction(token: String, action: ActionId, target: String, nonce: String, signature: String, answer: String?): Result<Unit> {
+    fun askAction(
+        token: String,
+        action: ActionId,
+        target: String,
+        nonce: String,
+        signature: String,
+        answer: String?,
+        shown: ShownDraft? = null,
+    ): Result<Unit> {
         requireSignedAsk(action, target)
         require((action == ActionId.ASK_ANSWER) == (answer != null)) { "an answer carries its text; a dismiss or a decision none" }
-        val body = json.encodeToString(ActionRequest.serializer(), ActionRequest(nonce, signature, answer))
+        require(shown == null || answer != null) { "only an answer carries what the phone drew" }
+        val req = ActionRequest(nonce, signature, answer, shown?.let { Shown(it.bodySha256, it.mediaSha256) })
+        val body = json.encodeToString(ActionRequest.serializer(), req)
         val path = action.route.removePrefix("/").replace("{id}", target)
         return call(token, Request.Builder().url(url(path)).post(body.toRequestBody(JSON))) { }
+    }
+
+    // --- an officer draft's card, as this phone draws it --------------------------
+
+    /** One medium of a card's draft: its sha256, its type and size, as muster states them. */
+    @Serializable
+    data class DecisionMedium(
+        val sha256: String,
+        @SerialName("content_type") val contentType: String = "",
+        val size: Long = 0,
+    )
+
+    /** A card's draft, whole (muster `GET /api/device/decisions/{id}`). */
+    @Serializable
+    data class DecisionDraft(
+        val id: Long,
+        val body: String,
+        @SerialName("body_sha256") val bodySha256: String,
+        val media: List<DecisionMedium> = emptyList(),
+    )
+
+    /**
+     * `GET /api/device/decisions/{id}`: the draft of phone decision card [askId]
+     * — its whole text and its media — read through the card, under this
+     * phone's owner. Refused (409) once the card is decided or the draft
+     * changed: the caller then offers no button.
+     */
+    fun decision(token: String, askId: String): Result<DecisionDraft> {
+        require(ASK_TARGET.matches(askId)) { "a card's id: decimal, no leading zeros" }
+        return call(token, Request.Builder().url(url("api/device/decisions/$askId")).get()) {
+            json.decodeFromString(DecisionDraft.serializer(), it)
+        }
+    }
+
+    /**
+     * `GET /api/device/decisions/{id}/media/{sha256}`: one image of card
+     * [askId]'s draft, at most [maxBytes] (a larger body is a failure, never
+     * cut). The caller hashes what it gets before it draws it.
+     */
+    fun decisionMedia(token: String, askId: String, sha256: String, maxBytes: Int): Result<ByteArray> {
+        require(ASK_TARGET.matches(askId)) { "a card's id: decimal, no leading zeros" }
+        require(SHA256_HEX.matches(sha256)) { "a medium's sha256: 64 lowercase hex" }
+        require(CredentialShape.ok(token)) { "not a device credential" }
+        val req = Request.Builder().url(url("api/device/decisions/$askId/media/$sha256")).get()
+            .header("Authorization", "Bearer $token").build()
+        return try {
+            http.newCall(req).execute().use { r ->
+                if (r.code != 200) {
+                    // A refusal (the card decided, the draft changed) or a
+                    // revoked credential: either way, nothing to draw.
+                    val text = r.body.string()
+                    return@use Result.Failed(r.code, errorOf(text).ifEmpty { "muster answered ${r.code}" }, codeOf(text))
+                }
+                val src = r.body.source()
+                val buf = okio.Buffer()
+                while (buf.size <= maxBytes && src.read(buf, 8192) != -1L) Unit
+                if (buf.size > maxBytes) Result.Failed(r.code, "the image is larger than this phone draws") else Result.Ok(buf.readByteArray())
+            }
+        } catch (e: IOException) {
+            Result.Failed(0, "muster could not be reached")
+        }
     }
 
     private fun requireSignedAsk(action: ActionId, target: String) {
@@ -344,6 +434,7 @@ class DeviceApi(
 
         private val JSON = "application/json".toMediaType()
         private val ASK_TARGET = Regex("^[1-9][0-9]{0,18}$")
+        private val SHA256_HEX = Regex("^[0-9a-f]{64}$")
         private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
 
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()

@@ -48,6 +48,12 @@ data class DeviceRecord(
     @SerialName("push_hosts") val pushHosts: List<String> = emptyList(),
     @SerialName("push_status") val pushStatus: PushStatus = PushStatus.NONE,
     @SerialName("push_note") val pushNote: String? = null,
+    /**
+     * The capabilities the last accepted push registration advertised
+     * (muster internal/push Caps). A build that advertises others registers
+     * again, so muster learns what this app can show.
+     */
+    @SerialName("push_capabilities") val pushCapabilities: List<String> = emptyList(),
 ) {
     val paired: Boolean get() = token != null
 

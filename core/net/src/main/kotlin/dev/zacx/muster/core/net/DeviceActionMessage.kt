@@ -1,6 +1,7 @@
 package dev.zacx.muster.core.net
 
 import dev.zacx.muster.core.model.ActionId
+import dev.zacx.muster.core.model.ShownDraft
 import java.security.MessageDigest
 
 /**
@@ -28,6 +29,26 @@ object DeviceActionMessage {
 
     fun build(nonce: String, action: ActionId, target: String, textSha256: String?): String =
         listOf(VERSION, nonce, action.wire, target, textSha256.orEmpty()).joinToString("\n")
+
+    /** Versions [shownText] (muster internal/api shownMarker). */
+    const val SHOWN_MARKER = "muster-shown-v1"
+
+    /**
+     * The text an answer to an officer draft's card signs when it carries
+     * what the phone drew ([ShownDraft]; muster internal/api
+     * shownAnswerText): the answer, the marker, then the two hashes, one per
+     * line, the media's comma-joined in the draft's order:
+     *
+     *     Approve
+     *     muster-shown-v1
+     *     body-sha256:<64 hex>
+     *     media-sha256:<64 hex>[,<64 hex>…]
+     *
+     * Its sha256 is the challenge's `text_sha256`, so the step-up key's
+     * signature covers the answer AND exactly what was drawn.
+     */
+    fun shownText(answer: String, shown: ShownDraft): String =
+        "$answer\n$SHOWN_MARKER\nbody-sha256:${shown.bodySha256}\nmedia-sha256:${shown.mediaSha256.joinToString(",")}"
 
     /** The bytes the step-up key signs. */
     fun bytes(nonce: String, action: ActionId, target: String, textSha256: String?): ByteArray =

@@ -20,6 +20,7 @@ import androidx.lifecycle.lifecycleScope
 import dev.zacx.muster.core.model.ActionId
 import dev.zacx.muster.core.model.AskAction
 import dev.zacx.muster.core.model.AskOutcome
+import dev.zacx.muster.core.model.ShownDraft
 import dev.zacx.muster.core.net.AskRequest
 import dev.zacx.muster.core.net.DeviceApi
 import dev.zacx.muster.core.net.SignedAsk
@@ -127,7 +128,10 @@ internal interface StepUpSeams {
  *    ([StepUpFlow.UNLOCK_BOUND_MS]). A cancelled, failed or timed-out unlock
  *    says so in the notification and finishes.
  * 2. `POST /api/device/challenge`, bound to the action, the ask and the
- *    sha256 of the exact answer ([SignedAsk.prepare]).
+ *    sha256 of the exact answer ([SignedAsk.prepare]) — for an officer
+ *    draft's card, of the answer AND the hashes of the text and image the
+ *    notification drew ([AskRequest.shown]), so the signature covers what
+ *    was on the screen.
  * 3. BiometricPrompt over a `CryptoObject(Signature)` from the step-up key,
  *    its description the exact answer — for a step-up confirmation card,
  *    the card's own text muster sent with the challenge (`confirms`), so
@@ -374,7 +378,13 @@ class StepUpActivity : FragmentActivity() {
                 val action = ActionId.fromWire(i.getStringExtra(EXTRA_ACTION) ?: return null) ?: return null
                 val target = i.getStringExtra(EXTRA_TARGET) ?: return null
                 val answer = i.getStringExtra(EXTRA_ANSWER)
-                val request = runCatching { AskRequest(action, target, answer) }.getOrNull() ?: return null
+                // What the phone drew of an officer's draft, signed with the
+                // answer (both extras, or neither).
+                val shownBody = i.getStringExtra(EXTRA_SHOWN_BODY)
+                val shownMedia = i.getStringArrayExtra(EXTRA_SHOWN_MEDIA)
+                if ((shownBody == null) != (shownMedia == null)) return null
+                val shown = shownBody?.let { ShownDraft(it, shownMedia!!.toList()) }
+                val request = runCatching { AskRequest(action, target, answer, shown) }.getOrNull() ?: return null
                 return Tap(tenant, tag, i.getStringExtra(EXTRA_TITLE).orEmpty(), i.getStringExtra(EXTRA_PATH), request)
             }
         }
@@ -402,6 +412,8 @@ class StepUpActivity : FragmentActivity() {
         internal const val EXTRA_ACTION = "dev.zacx.muster.stepup.ACTION"
         internal const val EXTRA_TARGET = "dev.zacx.muster.stepup.TARGET"
         internal const val EXTRA_ANSWER = "dev.zacx.muster.stepup.ANSWER"
+        internal const val EXTRA_SHOWN_BODY = "dev.zacx.muster.stepup.SHOWN_BODY"
+        internal const val EXTRA_SHOWN_MEDIA = "dev.zacx.muster.stepup.SHOWN_MEDIA"
 
         /**
          * The prompt for [tap] once muster's challenge is [ready]: its title
@@ -489,6 +501,12 @@ class StepUpActivity : FragmentActivity() {
                 .putExtra(EXTRA_ACTION, a.action.wire)
                 .putExtra(EXTRA_TARGET, a.target)
                 .putExtra(EXTRA_ANSWER, a.answer)
+                .apply {
+                    a.shown?.let {
+                        putExtra(EXTRA_SHOWN_BODY, it.bodySha256)
+                        putExtra(EXTRA_SHOWN_MEDIA, it.mediaSha256.toTypedArray())
+                    }
+                }
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
             return PendingIntent.getActivity(
                 context,
