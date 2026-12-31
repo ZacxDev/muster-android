@@ -328,7 +328,7 @@ private fun Foot(s: Scene, narrow: Boolean = false, beside: String = "", tap: Ac
         }
         Words(
             age, dim,
-            GlanceModifier.semantics {
+            (if (start.isEmpty()) GlanceModifier else GlanceModifier.padding(start = Sizes.GAP.dp)).semantics {
                 testTag = Tags.AGE
                 contentDescription = s.words.ageSpoken(s.v)
             },

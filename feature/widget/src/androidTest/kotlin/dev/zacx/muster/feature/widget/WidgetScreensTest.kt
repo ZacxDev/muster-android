@@ -259,8 +259,9 @@ class WidgetScreensTest {
                     scenario.onActivity { at = words(view) }
                     size(scenario, view, dp)
                     // Before Android 12 the launcher holds one size, and Glance draws the next one after the resize.
-                    // Two sizes may draw the same words, so this waits for a change, but not for ever.
-                    val until = System.currentTimeMillis() + (if (SDK >= 31) 0 else 2_500)
+                    // Two sizes may draw the same words, so this waits for a change, but not for ever; the first
+                    // size comes after the 4x4, which always differs, and after a cold start, which takes its time.
+                    val until = System.currentTimeMillis() + (if (SDK >= 31) 0 else if (name == sizes.keys.first()) 20_000 else 2_500)
                     while (System.currentTimeMillis() < until) {
                         Thread.sleep(100)
                         var now = ""

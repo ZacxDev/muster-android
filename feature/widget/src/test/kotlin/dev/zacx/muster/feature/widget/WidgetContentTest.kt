@@ -274,6 +274,9 @@ class WidgetContentTest {
             // The one line at a large font has room for the time or the name; a screen reader gets both.
             if (!(size == WidgetPlan.LINE && font > 1f)) assertTrue("$name $size $font: ${n.texts()}", said)
         }
+        // The two never run into each other.
+        val foot = nodes(everyState().getValue("ready-several-servers"), WidgetPlan.SMALL)
+        assertTrue(foot.any { it.tag() == Tags.SERVER } && "PaddingModifier" in foot.first { it.tag() == Tags.AGE }.modifier.toString())
         val a = nodes(everyState().getValue("ready-several-servers"), WidgetPlan.CARD).first { it.tag() == Tags.ANSWER }.action() as StartActivityIntentAction
         assertEquals("a.example.test · Which header should the new page use?", a.intent.getStringExtra("dev.zacx.muster.stepup.TITLE"))
         assertTrue(nodes(everyState().getValue("ready"), WidgetPlan.CARD).none { it.tag() == Tags.SERVER })
