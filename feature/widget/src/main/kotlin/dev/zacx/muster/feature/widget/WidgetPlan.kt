@@ -100,6 +100,7 @@ data class WidgetPlan(
         val LINE = DpSize(110.dp, 40.dp)
         val SMALL = DpSize(110.dp, 84.dp) // 2x1: 130x102
         val SQUARE = DpSize(110.dp, 170.dp) // 2x2: 130x220
+        val SQUARE_HIGH = DpSize(110.dp, 196.dp) // the same, with room for one more line
         val STRIP = DpSize(240.dp, 84.dp) // 4x1: 276x102
         val CARD_LOW = DpSize(240.dp, 150.dp) // 4x2 where cells are low
         val CARD = DpSize(240.dp, 214.dp) // 4x2: 276x220, whole; "Open" needs this height, and CARD_LOW is close below
@@ -107,7 +108,7 @@ data class WidgetPlan(
         val TALL = DpSize(240.dp, 430.dp) // 4x4: 276x456, and every taller one
         val WIDE = DpSize(480.dp, 300.dp) // a tablet, an unfolded phone
 
-        val SIZES = setOf(LINE, SMALL, SQUARE, STRIP, CARD_LOW, CARD, LIST, TALL, WIDE)
+        val SIZES = setOf(LINE, SMALL, SQUARE, SQUARE_HIGH, STRIP, CARD_LOW, CARD, LIST, TALL, WIDE)
 
         fun shapeOf(size: DpSize): Shape {
             val w = size.width.value

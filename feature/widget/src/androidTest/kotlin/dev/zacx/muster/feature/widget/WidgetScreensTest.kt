@@ -47,6 +47,8 @@ import java.time.Instant
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
+private val SDK = android.os.Build.VERSION.SDK_INT
+
 /** The widget's real parts over a made-up server that is never asked anything (no summary is due). */
 class WidgetTestApp : Application(), WidgetHost {
     private val file = object : TenantsFile {
@@ -113,6 +115,8 @@ class WidgetScreensTest {
         // A launcher that keeps a margin of its own inside its cells.
         "2x2-narrow" to (114 to 204), "4x1-narrow" to (244 to 86), "4x2-narrow" to (244 to 204),
     )
+        // Before Android 12 the system itself takes the margin off what the launcher says; the sizes above have it off already.
+        .filterKeys { SDK >= 31 || !it.endsWith("narrow") }
 
     private val paired = DeviceRecord(
         origin = "https://muster.example.test", token = "mdv_" + "T".repeat(43), deviceId = 7, keyAlias = "k",
@@ -235,11 +239,11 @@ class WidgetScreensTest {
         // The host view puts its own margin back whenever the app is updated; the sizes here are without it.
         view.setPadding(0, 0, 0, 0)
         view.layoutParams = FrameLayout.LayoutParams((dp.first * d).toInt(), (dp.second * d).toInt()).apply { topMargin = (40 * d).toInt(); leftMargin = (8 * d).toInt() }
-        if (android.os.Build.VERSION.SDK_INT >= 31) {
+        if (SDK >= 31) {
             view.updateAppWidgetSize(Bundle(), listOf(SizeF(dp.first.toFloat(), dp.second.toFloat())))
         } else {
             @Suppress("DEPRECATION")
-            view.updateAppWidgetSize(Bundle(), dp.first, dp.second, dp.first, dp.second)
+            view.updateAppWidgetSize(Bundle(), dp.first + 16, dp.second + 16, dp.first + 16, dp.second + 16)
         }
     }
 

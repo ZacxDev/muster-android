@@ -204,7 +204,13 @@ private fun Line(s: Scene) {
 @Composable
 private fun Headline(s: Scene, narrow: Boolean) {
     val h = s.v.headline
-    val big = !s.plan.compact && (h is WidgetView.Headline.Count || h is WidgetView.Headline.Unknown)
+    val n = (h as? WidgetView.Headline.Count)?.n
+    val digits = s.words.number(n)
+    val digitSize = if (narrow && digits.length > 1) Sizes.NUMBER else Sizes.BIG
+    // The big number, while it and every word beside it can be drawn whole (at the largest text sizes they cannot).
+    val beside = s.width - s.fit.width(digits, digitSize, bold = true) - Sizes.GAP
+    val big = !s.plan.compact && (h is WidgetView.Headline.Count || h is WidgetView.Headline.Unknown) &&
+        s.fit.line(digitSize) <= s.height && s.words.needWord(n).split(' ').all { s.fit.width(it, Sizes.BODY, bold = true) <= beside }
     val mod = GlanceModifier.fillMaxWidth().semantics {
         testTag = Tags.HEADLINE
         contentDescription = s.words.headline(s.v)
@@ -213,13 +219,14 @@ private fun Headline(s: Scene, narrow: Boolean) {
         val long = s.words.headline(s.v)
         val short = s.plan.compact || (narrow && h !is WidgetView.Headline.Clear) || s.fit.lines(long, Sizes.BODY, s.width, bold = true) > 2
         val sentence = if (short) s.words.headline(s.v, short = true) else long
-        Words(sentence, s.main, mod, size = if (s.plan.compact) Sizes.SMALL else Sizes.BODY, bold = true, lines = if (s.plan.compact) 1 else 2)
+        Words(
+            sentence, s.main, mod, size = if (s.plan.compact) Sizes.SMALL else Sizes.BODY, bold = true,
+            lines = if (s.plan.compact) 1 else (s.height / s.fit.line(Sizes.BODY)).toInt().coerceIn(1, 2),
+        )
         return
     }
-    val n = (h as? WidgetView.Headline.Count)?.n
-    val digits = s.words.number(n)
     Row(mod, verticalAlignment = Alignment.CenterVertically) {
-        Words(digits, s.strong, size = if (narrow && digits.length > 1) Sizes.NUMBER else Sizes.BIG, bold = true)
+        Words(digits, s.strong, size = digitSize, bold = true)
         Spacer(GlanceModifier.width(Sizes.GAP.dp))
         Words(s.words.needWord(n), s.main, GlanceModifier.defaultWeight(), bold = true, lines = 2)
     }
@@ -567,7 +574,13 @@ private fun AgentRow(s: Scene, a: PhoneSummary.Agent) {
             a.state == AgentState.FINISHED -> Words(s.words.clock(since, s.v.now), dim, size = Sizes.SMALL)
             a.state == AgentState.QUIET -> Words(s.words.ago((s.v.now - since).coerceAtLeast(0)), dim, size = Sizes.SMALL)
             // Not known to be running still: when it began, not a clock that goes on by itself.
-            s.v.uncertain -> Words(context.getString(R.string.widget_since, s.words.clock(since, s.v.now)), dim, size = Sizes.SMALL)
+            // The name comes first: with large text the time gets shorter, then goes.
+            s.v.uncertain -> {
+                val at = s.words.clock(since, s.v.now)
+                val room = (if (s.plan.shape == WidgetPlan.Shape.WIDE) (s.width - Sizes.COLUMN_GAP) / 2 else s.width) * 0.45f
+                val said = listOf(context.getString(R.string.widget_since, at), at).firstOrNull { s.onOneLine(it, within = room) }
+                if (said != null) Words(said, dim, size = Sizes.SMALL)
+            }
             else -> Running((s.v.now - since).coerceAtLeast(0))
         }
     }
@@ -580,5 +593,5 @@ private fun Running(elapsedMs: Long) {
     rv.setChronometer(R.id.widget_chronometer, SystemClock.elapsedRealtime() - elapsedMs, null, true)
     // A width of its own, or it takes the whole row and the name is gone. Room for the next digit as it counts.
     val widest = if (elapsedMs < 9 * 3_600_000L) "0:00:00" else "000:00:00"
-    AndroidRemoteViews(rv, GlanceModifier.width((AndroidTextFit(LocalContext.current).width(widest, Sizes.SMALL) + 2).dp))
+    AndroidRemoteViews(rv, GlanceModifier.width((AndroidTextFit(LocalContext.current).width(widest, Sizes.SMALL) + 2).dp).fillMaxHeight())
 }
