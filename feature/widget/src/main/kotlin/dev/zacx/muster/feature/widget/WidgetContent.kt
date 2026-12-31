@@ -182,7 +182,7 @@ private fun Message(s: Scene) {
                 testTag = Tags.MESSAGE
                 contentDescription = whole
             },
-            size = size, lines = if (m == whole) lines else 1, align = TextAlign.Center,
+            size = size, lines = if (m == whole) lines else (s.height / s.fit.line(size)).toInt().coerceIn(1, 2), align = TextAlign.Center,
         )
     }
 }
