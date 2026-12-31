@@ -3,6 +3,7 @@ package dev.zacx.muster.feature.widget
 import android.content.Context
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
+import dev.zacx.muster.core.auth.Aead
 import dev.zacx.muster.core.auth.DeviceRecord
 import dev.zacx.muster.core.auth.TenantRepository
 import dev.zacx.muster.core.model.AskOutcome
@@ -14,7 +15,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
@@ -53,6 +56,11 @@ class WidgetCenterTest {
     private val advertised = CopyOnWriteArrayList<String>()
     private val revoked = CopyOnWriteArrayList<String>()
     private val asked = CopyOnWriteArrayList<String>()
+    private val jobs = CopyOnWriteArrayList<Long>()
+    private val later = CopyOnWriteArrayList<Long>()
+    private val paused = CopyOnWriteArrayList<Long>()
+    private val redrawIn = CopyOnWriteArrayList<Long>()
+    @Volatile private var sealFails = false
     private var config: suspend (String) -> Boolean = { true }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private lateinit var file: MemTenants
@@ -81,14 +89,18 @@ class WidgetCenterTest {
     private fun build(d: DeviceRecord) {
         file = MemTenants(tenants(tenant("t1", d), tenant("t2", device("https://b.example.test", token = null))))
         tenants = repo(file)
-        store = SnapshotStore(dir, testAead())
+        store = SnapshotStore(dir, object : Aead by testAead() {
+            private val real = testAead()
+            override fun encrypt(plain: ByteArray, aad: ByteArray): ByteArray = if (sealFails) throw java.security.ProviderException("no key") else real.encrypt(plain, aad)
+        })
         center = WidgetCenter(
             context, tenants, store, WidgetBindings(context), ::DeviceApi,
             readConfig = { config(it) }, onRevoked = { revoked += it }, advertise = { advertised += it }, open = { _, _ -> Intent() },
-            scope = scope, redraw = {}, clock = now::get, ticks = ticks::incrementAndGet,
+            scope = scope, redraw = {}, clock = now::get, ticks = ticks::incrementAndGet, pauseFor = { paused += it; ticks.addAndGet(it) }, boot = { 4 },
             work = object : WidgetWork(context) {
-                override fun readSoon(tenant: String, askedAt: Long) { asked += tenant }
-                override fun redrawWhenOld() {}
+                override fun readSoon(tenant: String, askedAt: Long) { asked += tenant; jobs += askedAt }
+                override fun readLater(tenant: String, inMs: Long) { later += inMs }
+                override fun redrawWhenOld(inMs: Long) { redrawIn += inMs }
             },
         )
     }
@@ -156,6 +168,80 @@ class WidgetCenterTest {
         assertEquals(5, outs.count { it == WidgetCenter.Outcome.COVERED })
     }
 
+    /**
+     * 🔴 A phone that was offline gets every signal it missed at once. 120 of
+     * them cost one job and one read; those that come while it reads cost one
+     * more, ten seconds later, which begins after the last of them.
+     */
+    @Test
+    fun aHundredAndTwentySignalsAtOnceCostOneReadAndTheLastIsAnswered() = runBlocking {
+        placed()
+        val all = tenants.read()
+        coroutineScope { repeat(120) { launch(Dispatchers.IO) { center.onPush("t1", all) } } }
+        assertEquals(1, jobs.size)
+        val gate = CompletableDeferred<Unit>()
+        answer = { runBlocking { gate.await() }; fresh() }
+        val first = async(Dispatchers.IO) { center.readForPush("t1", jobs[0]) }
+        while (seen.isEmpty()) Thread.sleep(5)
+        repeat(120) { center.onPush("t1", all) }
+        assertEquals("one more job, not 120", 2, jobs.size)
+        gate.complete(Unit)
+        assertEquals(WidgetCenter.Outcome.FRESH, first.await())
+        val began = ticks.get()
+        answer = { MockResponse.Builder().code(304).build() }
+        assertEquals("the last signal is answered", WidgetCenter.Outcome.UNCHANGED, center.readForPush("t1", jobs[1]))
+        assertEquals(2, seen.size)
+        assertTrue("ten seconds apart: $paused", paused.sum() in 9_000L..10_000L && ticks.get() - began > 9_000)
+        // The next one starts over; one that a read since has answered costs nothing.
+        center.onPush("t1", all)
+        center.refresh("t1")
+        assertEquals(3, seen.size)
+        assertEquals(WidgetCenter.Outcome.COVERED, center.readForPush("t1", jobs[2]))
+        assertEquals(3, seen.size)
+    }
+
+    /** Opening the app, the refresh button and an action do not wait for the ten seconds. */
+    @Test
+    fun whatAPersonAsksForIsReadAtOnce() = runBlocking {
+        placed()
+        center.refresh("t1")
+        center.refreshAsked(1)
+        center.onAppOpened()
+        settle()
+        center.onStep("t1", AnswerKey.of(2164), StepUpStep.Ended(AskOutcome.Done))
+        settle()
+        assertEquals(4, seen.size)
+        assertTrue(paused.isEmpty() && later.isEmpty())
+    }
+
+    /** 🔴 429: nothing at all for as long as muster says, what is held stays, and a job reads when it is over. */
+    @Test
+    fun muchTooManyRequestsMeansWaiting() = runBlocking {
+        placed()
+        center.refresh("t1")
+        answer = { MockResponse.Builder().code(429).addHeader("Retry-After", "45").build() }
+        assertEquals(WidgetCenter.Outcome.LATER, center.refresh("t1"))
+        assertEquals(45.0, later.last() / 1000.0, 0.1)
+        assertFalse("the server answered", center.view(1).unreachable)
+        assertEquals(2, center.view(1).summary?.counts?.needsYou)
+        answer = { fresh() }
+        assertEquals(WidgetCenter.Outcome.LATER, center.refresh("t1"))
+        assertEquals(2, seen.size)
+        ticks.addAndGet(46_000)
+        assertEquals(WidgetCenter.Outcome.FRESH, center.refresh("t1"))
+    }
+
+    /** 🔴 However often it is asked, the reads leave most of muster's 60 a minute to the answers. */
+    @Test
+    fun readsNeverUseUpWhatAnAnswerNeeds() = runBlocking {
+        placed()
+        repeat(100) { center.refresh("t1") }
+        assertEquals(20, seen.size)
+        assertTrue(later.isNotEmpty() && later.all { it in 1..60_000 })
+        ticks.addAndGet(60_000)
+        assertEquals(WidgetCenter.Outcome.FRESH, center.refresh("t1"))
+    }
+
     @Test
     fun anUnchangedSummaryIsConfirmedNotReadAgain() = runBlocking {
         placed()
@@ -211,9 +297,23 @@ class WidgetCenterTest {
     @Test
     fun aMissingRouteAndANewerVersionSayWhichSideIsOld() = runBlocking {
         placed()
-        answer = { MockResponse.Builder().code(404).build() }
         center.refresh("t1")
+        // A 404 alone (a proxy, a server just starting): what is held stays.
+        answer = { MockResponse.Builder().code(404).build() }
+        assertEquals(WidgetCenter.Outcome.FAILED, center.refresh("t1"))
+        center.view(1).let {
+            assertEquals(WidgetView.State.READY, it.state)
+            assertTrue(it.unreachable)
+        }
+        // It could not say: the same.
+        config = { false }
+        assertEquals(WidgetCenter.Outcome.FAILED, center.refresh("t1"))
+        assertEquals(WidgetView.State.READY, center.view(1).state)
+        // Its own config says that it serves no summary: that is a server too old.
+        config = { tenants.updateDevice(it) { r -> r.copy(servesState = false) }; true }
+        assertEquals(WidgetCenter.Outcome.TOO_OLD, center.refresh("t1"))
         assertEquals(WidgetView.State.SERVER_TOO_OLD, center.view(1).state)
+        tenants.updateDevice("t1") { it.copy(servesState = true) }
         answer = { fresh(body(v = 2)) }
         center.refresh("t1")
         assertEquals(WidgetView.State.APP_TOO_OLD, center.view(1).state)
@@ -288,6 +388,30 @@ class WidgetCenterTest {
         assertEquals("every paired server hears what this phone can now show", listOf("t1"), advertised)
     }
 
+    /** 🔴 The last widget went while the phone was offline: the job goes on telling the server, with nothing placed. */
+    @Test
+    fun thatNoWidgetIsLeftIsToldAgainUntilItIsHeard() = runBlocking {
+        store.update("t1") { WidgetSnapshot(7, body()) }
+        center.onPeriodicJob()
+        assertEquals(listOf("t1"), advertised)
+        assertTrue("nothing is kept either", files().isEmpty())
+        assertEquals("and nothing is read", 0, seen.size)
+    }
+
+    /** The clock was set: the waiting redraw counted by the old one, so it is set again for what is left. */
+    @Test
+    fun aClockThatWasSetArmsTheRedrawAgain() = runBlocking {
+        placed()
+        center.refresh("t1")
+        assertEquals(listOf(WidgetView.OLD_AFTER_MS), redrawIn)
+        now.addAndGet(-3 * 3_600_000)
+        ticks.addAndGet(20 * 60_000)
+        center.onClockSet()
+        assertEquals(15.0, redrawIn[1] / 60_000.0, 0.1)
+        ticks.addAndGet(20 * 60_000)
+        assertTrue(center.view(1).old)
+    }
+
     // --- acting -------------------------------------------------------------------
 
     @Test
@@ -313,6 +437,44 @@ class WidgetCenterTest {
         assertNull(v.note)
     }
 
+    /**
+     * 🔴 The step-up screen calls in the middle of a send. A disk that is full or
+     * a Keystore that fails must not take the app (and the send) down, and the
+     * widget says what became of the answer all the same.
+     */
+    @Test
+    fun aFailingDiskNeitherCrashesTheSendNorHidesItsEnd() = runBlocking {
+        placed()
+        center.refresh("t1")
+        val crashed = CopyOnWriteArrayList<Throwable>()
+        val before = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { _, e -> crashed += e }
+        try {
+            sealFails = true
+            val key = AnswerKey.of(2164)
+            center.onStep("t1", key, StepUpStep.Sending)
+            settle()
+            assertEquals(AnswerNote.State.SENDING, center.view(1).note?.state)
+            center.onStep("t1", key, StepUpStep.Ended(AskOutcome.Failed("Not sent: x")))
+            settle()
+            assertEquals("Not sent: x", center.view(1).note?.message)
+            center.onStep("t1", key, StepUpStep.Ended(AskOutcome.Done))
+            settle()
+            assertEquals(AnswerNote.State.SENT, center.view(1).note?.state)
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(before)
+        }
+        assertEquals(emptyList<Throwable>(), crashed)
+    }
+
+    /** What was typed for the chief is kept in this process, and goes with the pairing. */
+    @Test
+    fun aDraftGoesWithThePairing() = runBlocking {
+        center.drafts["t1"] = "half a thought"
+        center.forget("t1")
+        assertNull(center.drafts["t1"])
+    }
+
     @Test
     fun aCancelledPromptLeavesTheWidgetAsItWas() = runBlocking {
         placed()
@@ -320,7 +482,7 @@ class WidgetCenterTest {
         val before = center.view(1)
         center.onStep("t1", AnswerKey.of(2164), StepUpStep.Cancelled)
         settle()
-        assertEquals(before, center.view(1))
+        assertEquals(before.copy(now = 0), center.view(1).copy(now = 0))
         assertEquals(1, seen.size)
     }
 

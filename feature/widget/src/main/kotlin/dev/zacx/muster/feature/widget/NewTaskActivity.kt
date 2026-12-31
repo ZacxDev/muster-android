@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -56,7 +57,8 @@ import java.util.UUID
  * was typed stays until muster has it.
  */
 class NewTaskActivity : ComponentActivity() {
-    private var text by mutableStateOf("")
+    internal var text by mutableStateOf("")
+        private set
 
     /** The attempt at the step-up screen, or null: nothing is on its way. */
     private var key by mutableStateOf<String?>(null)
@@ -65,13 +67,15 @@ class NewTaskActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge() // the bars' icons follow light or dark, as WidgetTheme does
         super.onCreate(savedInstanceState)
+        // What is typed is for the chief only: not for a screenshot, or the picture in Recents.
+        window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         val center = WidgetCenter.from(this)
         val tenant = intent.getStringExtra(EXTRA_TENANT)
         if (center == null || tenant == null) {
             finish()
             return
         }
-        text = savedInstanceState?.getString(STATE_TEXT).orEmpty()
+        text = savedInstanceState?.getString(STATE_TEXT) ?: center.drafts[tenant].orEmpty()
         key = savedInstanceState?.getString(STATE_KEY)
         // The app was killed while a message was on its way: whether it arrived is not known here.
         if (key != null && savedInstanceState?.getInt(STATE_PROCESS) != android.os.Process.myPid()) {
@@ -87,30 +91,38 @@ class NewTaskActivity : ComponentActivity() {
                 WidgetTheme {
                     val steps by center.messages.collectAsState()
                     val step = key?.let { steps[it] }
-                    LaunchedEffect(key, step) { settle(center, step) }
+                    LaunchedEffect(key, step) { settle(center, tenant, step) }
                     NewTaskScreen(
                         to = rec?.label.takeIf { tenants.all.size > 1 },
-                        text = text, onText = { text = it; problem = null },
+                        text = text, onText = { typed(center, tenant, it) },
                         problem = if (can) problem else getString(R.string.new_task_unavailable),
                         enabled = can && key == null,
                         sending = key != null,
-                        onSend = { send(tenant) }, onCancel = ::finish,
+                        onSend = { send(tenant, rec?.label.takeIf { tenants.all.size > 1 }) },
+                        // Cancel throws it away; Back, or leaving, keeps it for the next time.
+                        onCancel = { center.drafts.remove(tenant); finish() },
                     )
                 }
             }
         }
     }
 
-    private fun send(tenant: String) {
+    internal fun typed(center: WidgetCenter, tenant: String, s: String) {
+        text = s
+        problem = null
+        center.drafts[tenant] = s
+    }
+
+    private fun send(tenant: String, server: String?) {
         if (key != null || !NewTask.sendable(text)) return
         val k = "chief:" + UUID.randomUUID()
         key = k
         problem = null
         val request = AskRequest(ActionId.CHIEF_MESSAGE, ActionId.CHIEF_TARGET, text)
-        startActivity(StepUpActivity.inAppIntent(this, tenant, k, getString(R.string.new_task_prompt), null, request))
+        startActivity(StepUpActivity.inAppIntent(this, tenant, k, listOfNotNull(server, getString(R.string.new_task_prompt)).joinToString(" · "), null, request))
     }
 
-    private fun settle(center: WidgetCenter, step: StepUpStep?) {
+    private fun settle(center: WidgetCenter, tenant: String, step: StepUpStep?) {
         val k = key ?: return
         when (step) {
             null, StepUpStep.Sending -> return
@@ -119,6 +131,7 @@ class NewTaskActivity : ComponentActivity() {
                 key = null
                 when (val o = step.outcome) {
                     AskOutcome.Done -> {
+                        center.drafts.remove(tenant)
                         Toast.makeText(this, R.string.new_task_sent, Toast.LENGTH_SHORT).show()
                         finish()
                     }

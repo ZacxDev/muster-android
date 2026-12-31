@@ -59,9 +59,10 @@ internal fun body(
     partial: Boolean = false,
     detail: String = "summary",
     v: Int = 1,
+    links: String = "null",
 ) = """{"v":$v,"as_of":"2026-01-05T14:32:05Z","detail":"$detail","partial":$partial,
     "counts":{"needs_you":$needs,"working":$working,"finished":$finished,"quiet":$quiet},
-    "decisions":$decisions,"agents":$agents,"chief":$chief}"""
+    "decisions":$decisions,"agents":$agents,"chief":$chief,"links":$links}"""
 
 internal const val ASK = """{"id":"ask:2164","who":"Shop redesign","line":"Which header should the new page use?",
     "since":"2026-01-05T14:20:00Z","path":"/asks/2164","answer":{"ask":2164,"options":["Compact","With photo"]}}"""
@@ -72,8 +73,10 @@ internal const val AGENTS = """[
     {"id":"s:3","name":"Docs refresh","state":"quiet","since":"2026-01-05T12:30:00Z","path":"/s/3"},
     {"id":"s:4","name":"Login page","state":"finished","since":"2026-01-05T13:50:00Z","path":"/s/4"}]"""
 
-internal fun ask(line: String = "Which header should the new page use?", options: String = """["Compact","With photo"]""") =
-    """{"id":"ask:2164","who":"Shop redesign","line":"$line","since":"2026-01-05T14:20:00Z","path":"/asks/2164","answer":{"ask":2164,"options":$options}}"""
+internal const val REASON = "The old header hides the search on small screens, and half of the visitors use one."
+
+internal fun ask(line: String = "Which header should the new page use?", options: String = """["Compact","With photo"]""", context: String? = null) =
+    """{"id":"ask:2164","who":"Shop redesign","line":"$line",${context?.let { "\"context\":\"$it\"," }.orEmpty()}"since":"2026-01-05T14:20:00Z","path":"/asks/2164","answer":{"ask":2164,"options":$options}}"""
 
 internal fun snapshot(body: String?, age: Long = 0, problem: ReadProblem = ReadProblem.NONE, note: AnswerNote? = null, device: Long = 7) =
     WidgetSnapshot(device = device, body = body, etag = "\"e\"", readAt = NOW - age, problem = problem, note = note)
@@ -98,6 +101,12 @@ internal fun everyState(): Map<String, WidgetView> = linkedMapOf(
     "ready-four-options" to view(snapshot(body(decisions = "[${ask(options = """["One","Two","Three","Four"]""")}]", needs = "1"))),
     "ready-long-question" to view(snapshot(body(decisions = "[${ask(line = "word ".repeat(28).trim())}]", needs = "1"))),
     "ready-long-options" to view(snapshot(body(decisions = "[${ask(options = """["${"Keep the old one until spring comes ab"}","${"Replace it with the new one right now"}"]""")}]"))),
+    "ready-reason" to view(snapshot(body(decisions = "[${ask(context = REASON)},$OTHER]"))),
+    "ready-long-reason" to view(snapshot(body(decisions = "[${ask(line = "word ".repeat(28).trim(), context = "why ".repeat(70).trim())},$OTHER]"))),
+    "more-than-listed" to view(snapshot(body(needs = "4"))),
+    "no-times" to view(snapshot(body(decisions = """[{"id":"1","who":"Shop","line":"Which one?","path":"/asks/1"}]""", needs = "1", finished = "null", agents = """[{"id":"1","name":"Search","state":"working"},{"id":"2","name":"Login","state":"finished"}]"""))),
+    "clear-several-servers" to view(snapshot(body(needs = "0", decisions = "[]")), device(), tenant("t2", device("https://b.example.test"))),
+    "old-several-servers" to view(snapshot(body(), age = 30 * HOUR), device(), tenant("t2", device("https://b.example.test"))),
     "clear" to view(snapshot(body(needs = "0", decisions = "[]"))),
     "clear-nobody-working" to view(snapshot(body(needs = "0", working = "0", finished = "0", quiet = "0", decisions = "[]", agents = "[]"))),
     "clear-old" to view(snapshot(body(needs = "0", decisions = "[]"), age = 5 * HOUR)),

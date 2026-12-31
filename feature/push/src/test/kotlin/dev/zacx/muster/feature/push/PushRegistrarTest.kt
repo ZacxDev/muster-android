@@ -69,7 +69,7 @@ class PushRegistrarTest {
                 pushEndpoint = "https://push.example.test/up1", pushP256dh = "pk", pushAuth = "au",
             ),
         )
-        val r = PushRegistrar(store, ::DeviceApi, capabilities = { PushCapabilities.advertised(placed) }, io = Dispatchers.IO)
+        val r = PushRegistrar(store, ::DeviceApi, capabilities = { PushCapabilities.advertised(placed, stateServed = true) }, io = Dispatchers.IO)
         assertEquals(PushRegistrar.Readvertise.CURRENT, r.readvertise())
         assertEquals(0, server.requestCount)
         for ((now, want) in listOf(true to """["draft_media","status-v1"]""", false to """["draft_media"]""")) {
@@ -80,6 +80,36 @@ class PushRegistrarTest {
             assertEquals(PushRegistrar.Readvertise.CURRENT, r.readvertise())
         }
         assertEquals(2, server.requestCount)
+    }
+
+    /**
+     * A widget placed BEFORE its server was updated: the old server never hears
+     * of the silent signal, and the config read that finds the new one asks for it.
+     */
+    @Test
+    fun anUpdatedServerIsAskedForTheSilentSignalByTheReadThatFindsIt() = runTest {
+        val store = InMemoryDeviceStore(
+            paired().copy(
+                pushStatus = PushStatus.REGISTERED, pushCapabilities = listOf("draft_media"), servesState = false,
+                pushEndpoint = "https://push.example.test/up1", pushP256dh = "pk", pushAuth = "au",
+            ),
+        )
+        val r = PushRegistrar(
+            store, ::DeviceApi, capabilities = { PushCapabilities.advertised(widgetPlaced = true, stateServed = store.value.servesState == true) }, io = Dispatchers.IO,
+        )
+        assertEquals(PushRegistrar.Readvertise.CURRENT, r.readvertise())
+        server.enqueue(json(200, """{"push":{"served":true,"vapid_public_key":"vk","hosts":["push.example.test"]},"features":{"push":true,"state":false}}"""))
+        r.refreshConfig()
+        assertEquals("nothing but the read", 1, server.requestCount)
+        server.enqueue(json(200, """{"push":{"served":true,"vapid_public_key":"vk","hosts":["push.example.test"]},"features":{"push":true,"state":true}}"""))
+        server.enqueue(json(200, "{}"))
+        r.refreshConfig()
+        assertEquals(3, server.requestCount)
+        repeat(2) { server.takeRequest() }
+        val put = server.takeRequest()
+        assertEquals("PUT /api/device/push", put.method + " " + put.url.encodedPath)
+        assertTrue(""""capabilities":["draft_media","status-v1"]""" in put.body!!.utf8())
+        assertEquals(listOf("draft_media", "status-v1"), store.value.pushCapabilities)
     }
 
     /** What a server serves is kept for the widget, and goes with the pairing. */

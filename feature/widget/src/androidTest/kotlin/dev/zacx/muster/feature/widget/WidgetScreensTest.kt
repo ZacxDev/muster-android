@@ -18,6 +18,7 @@ import android.util.SizeF
 import android.view.PixelCopy
 import android.view.View
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.AbsListView
 import android.widget.FrameLayout
 import android.widget.TextView
@@ -31,7 +32,12 @@ import dev.zacx.muster.core.auth.TenantRecord
 import dev.zacx.muster.core.auth.TenantRepository
 import dev.zacx.muster.core.auth.Tenants
 import dev.zacx.muster.core.auth.TenantsFile
+import dev.zacx.muster.core.model.ActionId
+import dev.zacx.muster.core.model.AskOutcome
+import dev.zacx.muster.core.net.AskRequest
 import dev.zacx.muster.core.net.DeviceApi
+import dev.zacx.muster.feature.stepup.StepUpActivity
+import dev.zacx.muster.feature.stepup.StepUpHost
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -50,7 +56,11 @@ import java.util.concurrent.TimeUnit
 private val SDK = android.os.Build.VERSION.SDK_INT
 
 /** The widget's real parts over a made-up server that is never asked anything (no summary is due). */
-class WidgetTestApp : Application(), WidgetHost {
+class WidgetTestApp : Application(), WidgetHost, StepUpHost {
+    // The confirmation is only looked at here: nothing is paired, so nothing could be sent.
+    override suspend fun stepUpPairing(tenant: String): StepUpHost.Pairing? = null
+    override fun showOutcome(tenant: String, tag: String, title: String, path: String?, outcome: AskOutcome, ifShowing: Boolean) = Unit
+
     private val file = object : TenantsFile {
         val state = MutableStateFlow(Tenants(migrated = true))
         override val data: Flow<Tenants> = state
@@ -70,8 +80,12 @@ class WidgetTestApp : Application(), WidgetHost {
         )
     }
 
-    fun show(rec: DeviceRecord?) {
-        file.state.value = if (rec == null) Tenants(migrated = true) else Tenants("t1", listOf(TenantRecord("t1", "muster.example.test", 0, "Default", rec)), true)
+    fun show(rec: DeviceRecord?, servers: Int = 1) {
+        val all = listOfNotNull(
+            rec?.let { TenantRecord("t1", "muster.example.test", 0, "Default", it) },
+            TenantRecord("t2", "work.example.test", 0, "tenant-t2", DeviceRecord(origin = "https://work.example.test")).takeIf { servers > 1 },
+        )
+        file.state.value = Tenants(all.firstOrNull()?.id, all, true)
     }
 }
 
@@ -115,7 +129,7 @@ class WidgetScreensTest {
         // A launcher that keeps a margin of its own inside its cells.
         "2x2-narrow" to (114 to 204), "4x1-narrow" to (244 to 86), "4x2-narrow" to (244 to 204),
     )
-        // Before Android 12 the system itself takes the margin off what the launcher says; the sizes above have it off already.
+        // Before Android 12 a widget may be less than its cell by the system's own margin, and these have it off already.
         .filterKeys { SDK >= 31 || !it.endsWith("narrow") }
 
     private val paired = DeviceRecord(
@@ -141,16 +155,35 @@ class WidgetScreensTest {
         "decisions":$decisions,"agents":$agents,"chief":{"unread":1,"path":"/agents/1"}}"""
 
     private fun held(body: String?, ageMin: Int = 0, problem: ReadProblem = ReadProblem.NONE, note: AnswerNote? = null) =
-        WidgetSnapshot(7, body, "\"e\"", System.currentTimeMillis() - ageMin * 60_000L, 0, problem, note)
+        WidgetSnapshot(device = 7, body = body, etag = "\"e\"", readAt = System.currentTimeMillis() - ageMin * 60_000L, problem = problem, note = note)
 
     private val longAsk = """[{"id":"ask:1","who":"Payment provider migration","since":"${ago(200)}","path":"/asks/1",
         "line":"The old provider stops on Friday. Should I move every customer now, or only the new ones and the rest next week, as you said before?",
         "answer":{"ask":1,"options":["Move everybody now","Only new customers","Wait until next week","Ask me tomorrow"]}}]"""
 
+    private val reasonAsk = """[{"id":"ask:1","who":"Shop redesign","line":"Which header should the new page use?","since":"${ago(12)}","path":"/asks/1",
+        "context":"The old header hides the search on small screens, and half of the visitors use one. Both new ones keep it in view; the photo loads a little slower.",
+        "answer":{"ask":1,"options":["Compact","With photo"]}},
+        {"id":"ask:2","who":"Invoice export","line":"Approve the plan?","since":"${ago(31)}","path":"/asks/2","context":"It touches the billing tables, so I want a yes first."}]"""
+
     /** The states whose drawing differs, each with the pairing it needs (null: no server at all). */
     private fun states(): Map<String, Pair<DeviceRecord?, WidgetSnapshot?>> = linkedMapOf(
         "ready" to (paired to held(body())),
         "long" to (paired to held(body(needs = "12", decisions = longAsk))),
+        "reason" to (paired to held(body(decisions = reasonAsk))),
+        // Most questions are answered in muster: a reason that had to be cut, and no options.
+        "open" to (
+            paired to held(
+                body(
+                    needs = "1",
+                    decisions = """[{"id":"ask:1","who":"Shop redesign","line":"May I go on with the second half?","since":"${ago(12)}","path":"/asks/1",
+                        "context":"${"The first half is done and reviewed, and the second one changes the checkout. ".repeat(4).take(240)}… (cut: open it for the rest)"}]""",
+                ),
+            )
+            ),
+        "stalled" to (paired to held(body(needs = "4"))),
+        "two-servers" to (paired to held(body())),
+        "two-servers-clear" to (paired to held(body(needs = "0", decisions = "[]"))),
         "clear" to (paired to held(body(needs = "0", decisions = "[]"))),
         "unknown" to (paired to held(body(needs = "null", decisions = "[]", working = "null", partial = true))),
         "old" to (paired to held(body(), ageMin = 30 * 60)),
@@ -189,6 +222,7 @@ class WidgetScreensTest {
             lateinit var host: AppWidgetHost
             lateinit var view: AppWidgetHostView
             var id = 0
+            lateinit var bindings: WidgetBindings
             scenario.onActivity { a ->
                 host = AppWidgetHost(a, 1)
                 host.deleteHost()
@@ -198,6 +232,7 @@ class WidgetScreensTest {
                 view = host.createView(a, id, manager.getAppWidgetInfo(id))
                 view.setPadding(0, 0, 0, 0)
                 a.root.addView(view)
+                bindings = WidgetBindings(app).also { it.choose(id, "t1") }
             }
             // Placing it makes the app look for something to read. There is no server yet, so nothing is.
             Thread.sleep(3_000)
@@ -207,7 +242,7 @@ class WidgetScreensTest {
                 settle(scenario, view)
                 var before = ""
                 scenario.onActivity { before = describe(view) }
-                app.show(held.first)
+                app.show(held.first, servers = if (state.startsWith("two-servers")) 2 else 1)
                 runBlocking { app.store.update("t1") { held.second } }
                 runBlocking { app.widgets.redrawWidgets() }
                 // The drawing of the state before must not be taken for this one's.
@@ -231,11 +266,15 @@ class WidgetScreensTest {
                         scenario.onActivity { now = words(view) }
                         if (now != at) break
                     }
+                    // The size reached the app, which plans for it and draws again.
+                    val told = System.currentTimeMillis() + 5_000
+                    while (bindings.sizes(id).none { kotlin.math.abs(it.width.value - dp.first) < 1.5 } && System.currentTimeMillis() < told) Thread.sleep(50)
+                    Thread.sleep(700)
                     settle(scenario, view)
                     val shot = File(out, "$state--$name.png")
                     photograph(scenario, view, shot)
                     pictures++
-                    scenario.onActivity { problems += cutOff(view).map { "$look $state $name: $it" } }
+                    scenario.onActivity { problems += (cutOff(view) + noTime(view, held.second)).map { "$look $state $name: $it" } }
                 }
             }
             scenario.onActivity { host.deleteHost() }
@@ -247,11 +286,11 @@ class WidgetScreensTest {
 
     private fun size(scenario: ActivityScenario<HomeScreenActivity>, view: AppWidgetHostView, dp: Pair<Int, Int>) = scenario.onActivity { a ->
         val d = a.resources.displayMetrics.density
-        // The host view puts its own margin back whenever the app is updated; the sizes here are without it.
+        // The host view puts its own margin back whenever the app is updated, and takes it off the size it is told: the sizes here are without it.
         view.setPadding(0, 0, 0, 0)
         view.layoutParams = FrameLayout.LayoutParams((dp.first * d).toInt(), (dp.second * d).toInt()).apply { topMargin = (40 * d).toInt(); leftMargin = (8 * d).toInt() }
         if (SDK >= 31) {
-            view.updateAppWidgetSize(Bundle(), listOf(SizeF(dp.first.toFloat(), dp.second.toFloat())))
+            view.updateAppWidgetSize(Bundle(), listOf(SizeF(dp.first + 16f, dp.second + 16f)))
         } else {
             @Suppress("DEPRECATION")
             view.updateAppWidgetSize(Bundle(), dp.first + 16, dp.second + 16, dp.first + 16, dp.second + 16)
@@ -311,6 +350,59 @@ class WidgetScreensTest {
         check(host, false)
         if (host.childCount == 0) out += "nothing was drawn"
         return out
+    }
+
+    /** 🔴 Every picture of something that was read says when, in figures, and whole. */
+    private fun noTime(host: AppWidgetHostView, held: WidgetSnapshot?): List<String> {
+        if (held?.body == null) return emptyList()
+        var found = false
+        walk(host) { v ->
+            if (v is TextView && v !is android.widget.Chronometer && v.layout != null) {
+                val cut = v.layout.getEllipsisCount(minOf(v.lineCount, v.maxLines.coerceAtLeast(1)) - 1) > 0
+                if (!cut && Regex("[0-9]{1,2}:[0-9]{2}|[A-Z][a-z]{2} [0-9]{1,2}").containsMatchIn(v.text)) found = true
+            }
+        }
+        return if (found) emptyList() else listOf("does not say when it is from")
+    }
+
+    /**
+     * What comes before the fingerprint when the agent gave a reason: all of
+     * the longest question, reason and answer there can be, on the screen or
+     * within the panel's own scrolling, and no way on before its end was seen.
+     */
+    @Test
+    fun theWholeReasonIsReadableBeforeTheFingerprint() {
+        val question = ("muster.example.test · " + "Should every customer move to the new provider now, or only the new ones? ".repeat(2)).take(162)
+        val reason = "The old provider stops on Friday and answers slowly already. ".repeat(5).take(279) + "."
+        val request = AskRequest(ActionId.ASK_ANSWER, "1", "Move everybody to the new one right now")
+        val i = StepUpActivity.inAppIntent(app, "t1", "widget-ask:1", question, null, request, reason = reason)
+        app.startActivity(i)
+        val ui = instrumentation.uiAutomation
+        fun all(): List<AccessibilityNodeInfo> {
+            val out = mutableListOf<AccessibilityNodeInfo>()
+            fun walk(n: AccessibilityNodeInfo?) { n ?: return; out += n; for (k in 0 until n.childCount) walk(n.getChild(k)) }
+            walk(ui.rootInActiveWindow)
+            return out
+        }
+        fun go() = all().firstOrNull { it.text?.toString()?.equals("Continue", ignoreCase = true) == true }
+        val end = System.currentTimeMillis() + 20_000
+        while (go() == null && System.currentTimeMillis() < end) Thread.sleep(200)
+        Thread.sleep(500)
+        fun shoot(name: String) = File(out, "confirm--$name.png").outputStream().use { ui.takeScreenshot().compress(Bitmap.CompressFormat.PNG, 100, it) }
+        shoot("start")
+        val seen = mutableSetOf<String>()
+        var turns = 0
+        while (true) {
+            seen += all().mapNotNull { it.text?.toString() }
+            val scroll = all().firstOrNull { it.isScrollable } ?: break
+            if (go()!!.isEnabled || turns++ > 30) break
+            assertTrue(scroll.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD))
+            Thread.sleep(400)
+        }
+        shoot("end")
+        assertTrue("$seen", seen.containsAll(listOf(question, reason, "Your answer: Move everybody to the new one right now")))
+        assertTrue("after its end was seen it goes on", go()!!.isEnabled)
+        all().first { it.text?.toString()?.equals("Cancel", ignoreCase = true) == true }.performAction(AccessibilityNodeInfo.ACTION_CLICK)
     }
 
     private fun photograph(scenario: ActivityScenario<HomeScreenActivity>, view: View, file: File) {

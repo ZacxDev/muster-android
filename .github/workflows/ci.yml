@@ -72,12 +72,39 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
+  # Whether this change can alter what the widget draws: its emulator job is slow.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      widget: ${{ steps.paths.outputs.widget }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: The filter's test
+        run: scripts/tests/widget-changed-test.sh
+      - id: paths
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # Three dots: what this side changed since it left the base. A base
+          # that is not there (a first or a forced push) is no reason to skip.
+          if paths=$(git diff --name-only "$BASE...HEAD"); then
+            widget=$(printf '%s\n' "$paths" | scripts/widget-changed)
+          else
+            widget=true
+          fi
+          echo "widget=$widget" | tee -a "$GITHUB_OUTPUT"
+
   # The home screen widget as a launcher shows it: real RemoteViews in a real
   # widget host, at every size in every state. It fails when anything is cut
   # off; the pictures are in its artifact, to be looked at.
   widget:
+    needs: changes
+    if: needs.changes.outputs.widget == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -85,10 +112,16 @@ jobs:
           # Android 15: wallpaper colours, all sizes sent at once.
           - api: 35
             target: google_apis
-            looks: light dark large largest rtl
+            part: a
+            looks: light dark
+          - api: 35
+            target: google_apis
+            part: b
+            looks: large largest rtl
           # Android 11, the oldest supported: the app's own colours, no stretching.
           - api: 30
             target: google_apis
+            part: a
             looks: light dark largest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -124,6 +157,6 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: widget-screens-api${{ matrix.api }}
+          name: widget-screens-api${{ matrix.api }}${{ matrix.part }}
           path: widget-screens
           if-no-files-found: error

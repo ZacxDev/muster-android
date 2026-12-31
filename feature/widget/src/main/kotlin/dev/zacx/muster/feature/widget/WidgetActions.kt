@@ -27,7 +27,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * - [refresh], a callback in the background, which only READS.
  *
  * A widget's callbacks and broadcasts may run on a locked phone, so none may
- * ever change anything. WidgetActionsTest walks every size in every state for it.
+ * ever change anything. WidgetContentTest walks every size in every state for it.
  */
 internal interface WidgetActions {
     /** A screen of muster at [path] (null: its home page). */
@@ -55,6 +55,8 @@ internal interface WidgetActions {
 internal class RealActions(
     private val context: Context,
     private val tenant: String?,
+    /** Its name when the phone has several: the confirmation says whose question it is. */
+    private val server: String?,
     private val appWidgetId: Int,
     private val openIntent: (tenant: String?, path: String?) -> Intent,
 ) : WidgetActions {
@@ -65,8 +67,10 @@ internal class RealActions(
         val a = d.answer ?: return null
         if (option !in a.options) return null
         val request = AskRequest(ActionId.ASK_ANSWER, a.ask.toString(), option)
-        // The question is the prompt's subtitle: who confirms sees what they are answering.
-        return actionStartActivity(StepUpActivity.inAppIntent(context, t, AnswerKey.of(a.ask), d.line, d.path, request))
+        // The question is the prompt's subtitle: who confirms sees what they are
+        // answering, and where. With a reason, all of it is shown in full first.
+        val title = listOfNotNull(server, d.line).joinToString(" · ")
+        return actionStartActivity(StepUpActivity.inAppIntent(context, t, AnswerKey.of(a.ask), title, d.path, request, reason = d.context))
     }
 
     override fun newTask(): Action? = tenant?.let { actionStartActivity(NewTaskActivity.intent(context, it)) }

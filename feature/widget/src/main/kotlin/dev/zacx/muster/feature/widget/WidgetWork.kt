@@ -18,25 +18,36 @@ import java.util.concurrent.TimeUnit
 /** The widget's two one-off jobs. The periodic one is the app's own (refresh/BackgroundRefresh). */
 open class WidgetWork(private val context: Context) {
     /**
-     * Reads [tenant] as soon as there is a network. A job that is running may
-     * have read too early, so this one follows it, and [WidgetCenter.refresh]
-     * drops every one that a later read already covered: ten pushes in a row
-     * cost two reads, not ten.
+     * Reads [tenant] as soon as there is a network, for a push. A job that is
+     * running may have read too early, so this one follows it. How often pushes
+     * ask for one, and how far apart the reads are: [WidgetCenter.onPush] and
+     * [WidgetCenter.readForPush].
      */
     open fun readSoon(tenant: String, askedAt: Long) {
         WorkManager.getInstance(context).enqueueUniqueWork(readName(tenant), ExistingWorkPolicy.APPEND_OR_REPLACE, readRequest(tenant, askedAt))
     }
 
+    /** Reads [tenant] in [inMs]: the pause that muster asked for, or that leaves room for an answer. The last word wins. */
+    open fun readLater(tenant: String, inMs: Long) {
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            "muster-widget-later:$tenant", ExistingWorkPolicy.REPLACE,
+            OneTimeWorkRequestBuilder<WidgetReadWorker>()
+                .setInputData(Data.Builder().putString(TENANT, tenant).putBoolean(LATER, true).build())
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .setInitialDelay(inMs + 1_000L, TimeUnit.MILLISECONDS).build(),
+        )
+    }
+
     /**
-     * Draws the widgets once more when what they show has become old, with no
+     * Draws the widgets once more in [inMs], when what they show has become old, with no
      * network needed: a phone in airplane mode must not go on looking current.
      * Each good read pushes it out again, so it normally never runs.
      */
-    open fun redrawWhenOld() {
+    open fun redrawWhenOld(inMs: Long) {
         WorkManager.getInstance(context).enqueueUniqueWork(
             OLD_NAME, ExistingWorkPolicy.REPLACE,
             OneTimeWorkRequestBuilder<WidgetOldWorker>()
-                .setInitialDelay(WidgetView.OLD_AFTER_MS + 60_000L, TimeUnit.MILLISECONDS).build(),
+                .setInitialDelay(inMs + 60_000L, TimeUnit.MILLISECONDS).build(),
         )
     }
 
@@ -44,6 +55,7 @@ open class WidgetWork(private val context: Context) {
         const val OLD_NAME = "muster-widget-old"
         const val TENANT = "tenant"
         const val ASKED_AT = "asked_at"
+        const val LATER = "later"
 
         /** Attempts of one read while its server cannot be reached; after that the 15 minute job. */
         const val MAX_ATTEMPTS = 3
@@ -69,7 +81,8 @@ class WidgetReadWorker(context: Context, params: WorkerParameters) : CoroutineWo
         val center = WidgetCenter.from(applicationContext) ?: return Result.success()
         val tenant = inputData.getString(WidgetWork.TENANT) ?: return Result.success()
         // A retry is asked for now: the failed attempt started after the push did.
-        val out = if (runAttemptCount == 0) center.refresh(tenant, inputData.getLong(WidgetWork.ASKED_AT, 0)) else center.refresh(tenant)
+        val push = runAttemptCount == 0 && !inputData.getBoolean(WidgetWork.LATER, false)
+        val out = if (push) center.readForPush(tenant, inputData.getLong(WidgetWork.ASKED_AT, 0)) else center.refresh(tenant)
         return if (out == WidgetCenter.Outcome.FAILED && runAttemptCount + 1 < WidgetWork.MAX_ATTEMPTS) Result.retry() else Result.success()
     }
 }

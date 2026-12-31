@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Reads changed paths, one per line, and says "true" when any of them can change
+# what the home screen widget draws (or how that is checked), else "false".
+# CI runs the emulator job only on "true" (.github/workflows/ci.yml, "changes").
+#
+#   git diff --name-only <base> <head> | scripts/widget-changed
+set -euo pipefail
+while IFS= read -r path; do
+  case $path in
+    # The widget, and the modules its build file names.
+    feature/widget/* | feature/stepup/* | core/*) echo true; exit 0 ;;
+    # What builds them all.
+    gradle/* | gradlew | gradle.properties | build.gradle.kts | settings.gradle.kts) echo true; exit 0 ;;
+    # The job itself.
+    scripts/widget-screens | scripts/widget-changed | .github/workflows/ci.yml) echo true; exit 0 ;;
+  esac
+done
+echo false

@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="widget_name">muster</string>
+
+    <!-- 🔴 The language of THIS file, as a tag. Numbers and times are written in
+         it too, whatever the phone's language: English words with another
+         script's digits are hard to read. A translation sets its own. -->
+    <string name="widget_text_language" translatable="false">en</string>
     <string name="widget_description">See what needs you and what your agents are doing. Make it bigger to do more.</string>
 
     <!-- Counts. A count that is not known is drawn as this mark, never as 0. -->
@@ -34,6 +39,8 @@
     <string name="widget_position">%1$d of %2$d</string>
     <string name="widget_waiting">waiting %1$s</string>
     <string name="widget_open_question">Open</string>
+    <!-- A question that is answered in muster itself: the usual case, not a lack. -->
+    <string name="widget_open_to_answer">Open to answer</string>
     <string name="widget_sending">Sending…</string>
     <string name="widget_sent">Sent</string>
     <string name="widget_answer_spoken">Answer: %1$s</string>
@@ -49,12 +56,24 @@
     <!-- When it was read. -->
     <string name="widget_updated">Updated %1$s</string>
     <string name="widget_updating">Updating…</string>
+    <string name="widget_updating_since">Updating… · %1$s</string>
     <string name="widget_unreachable_since">Can\'t reach muster · %1$s</string>
     <string name="widget_unreachable_since_short">No answer · %1$s</string>
     <string name="widget_partial">Some of this could not be read.</string>
     <string name="widget_refresh">Refresh</string>
 
+    <!-- An answer that did not go, where the reason does not fit whole. -->
+    <string name="widget_not_sent_again">Not sent. Tap again.</string>
+    <string name="widget_not_sent_open">Not sent. Open it to answer.</string>
+
     <!-- The large sizes. -->
+    <plurals name="widget_more_need_you">
+        <item quantity="one">%1$d more needs you</item>
+        <item quantity="other">%1$d more need you</item>
+    </plurals>
+    <string name="widget_finished_at">finished %1$s</string>
+    <string name="widget_finished_today">%1$d finished today</string>
+    <string name="widget_finished_some_today">%1$d finished · %2$d today</string>
     <string name="widget_quiet_mark">%1$s · quiet for a while</string>
     <string name="widget_agent_spoken">%1$s, %2$s</string>
     <string name="widget_agent_spoken_since">%1$s, %2$s since %3$s</string>

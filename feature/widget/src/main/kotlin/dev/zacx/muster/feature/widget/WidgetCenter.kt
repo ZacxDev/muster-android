@@ -3,6 +3,7 @@ package dev.zacx.muster.feature.widget
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
+import android.provider.Settings
 import android.util.Log
 import dev.zacx.muster.core.auth.DeviceRecord
 import dev.zacx.muster.core.auth.TenantRepository
@@ -12,12 +13,14 @@ import dev.zacx.muster.core.model.ParsedSummary
 import dev.zacx.muster.core.model.PhoneSummaryParser
 import dev.zacx.muster.core.net.DeviceApi
 import dev.zacx.muster.feature.stepup.StepUpStep
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -70,19 +73,35 @@ class WidgetCenter(
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val clock: () -> Long = System::currentTimeMillis,
     private val ticks: () -> Long = SystemClock::elapsedRealtime,
+    private val pauseFor: suspend (Long) -> Unit = { delay(it) },
+    private val boot: () -> Int = { Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0) },
 ) {
-    /** One server's reads. */
+    /** One server's reads. Times are [ticks]. */
     private class Lane {
         val mutex = Mutex()
 
         @Volatile var startedAt = Long.MIN_VALUE
+
+        /** muster said "not before" (429). */
+        @Volatile var notBefore = Long.MIN_VALUE
+
+        /** The reads of the last minute, oldest first; under [mutex]. */
+        val recent = ArrayDeque<Long>()
+
+        /** When the last push came, and when a job was asked for that has not begun yet; under this lane's monitor. */
+        var signalledAt = Long.MIN_VALUE
+        var jobAskedAt = Long.MIN_VALUE
     }
 
     private val lanes = ConcurrentHashMap<String, Lane>()
     private val changes = MutableStateFlow(0L)
     private val asked = MutableStateFlow<Set<String>>(emptySet())
 
-    enum class Outcome { NOT_PLACED, UNPAIRED, COVERED, FRESH, UNCHANGED, REVOKED, TOO_OLD, FAILED }
+    enum class Outcome { NOT_PLACED, UNPAIRED, COVERED, FRESH, UNCHANGED, REVOKED, TOO_OLD, FAILED,
+
+        /** Not now: muster asked for a pause, or a minute's share of reads is used up. A job reads when it is over. */
+        LATER,
+    }
 
     // --- what a widget shows ----------------------------------------------------
 
@@ -90,10 +109,13 @@ class WidgetCenter(
         val all = tenants.read()
         val t = bindings.tenantOf(appWidgetId, all)
         return WidgetView.of(
-            all, t, t?.let { store.read(it) }, clock(), refreshing = t != null && t in asked.value,
-            sendUnknown = context.getString(R.string.widget_send_unknown),
-        )
+            all, t, t?.let { withNote(it, store.read(it)) }, clock(), refreshing = t != null && t in asked.value,
+            sendUnknown = context.getString(R.string.widget_send_unknown), tick = ticks(), boot = boot(),
+        ).copy(sizes = bindings.sizes(appWidgetId))
     }
+
+    /** [s] with what is known in this process of the last answer, which may not have reached the disk. */
+    private fun withNote(tenant: String, s: WidgetSnapshot?): WidgetSnapshot? = if (notes.containsKey(tenant)) s?.copy(note = notes[tenant]?.note) else s
 
     /** [view], again whenever something it is made of changed. */
     fun views(appWidgetId: Int): Flow<WidgetView> = changes.map { view(appWidgetId) }.distinctUntilChanged()
@@ -122,13 +144,35 @@ class WidgetCenter(
         return lane.mutex.withLock {
             // A request kept across a restart of the phone may name a later tick than now.
             if (lane.startedAt > minOf(askedAt, ticks())) return@withLock Outcome.COVERED
-            lane.startedAt = ticks()
+            val now = ticks()
+            val wait = pause(lane, now)
+            if (wait > 0) {
+                Log.i(TAG, "summary read: in ${wait / 1000} s")
+                work.readLater(tenant, wait)
+                return@withLock Outcome.LATER
+            }
+            lane.startedAt = now
+            lane.recent.addLast(now)
             val out = read(tenant)
+            if (out == Outcome.LATER) work.readLater(tenant, pause(lane, ticks()))
             Log.i(TAG, "summary read: $out")
             redrawWidgets(tenant)
-            if (out == Outcome.FRESH || out == Outcome.UNCHANGED) work.redrawWhenOld()
+            if (out == Outcome.FRESH || out == Outcome.UNCHANGED) work.redrawWhenOld(WidgetView.OLD_AFTER_MS)
             out
         }
+    }
+
+    /**
+     * How long no read may start, ms. 🔴 muster allows this phone 60 requests a
+     * minute for EVERYTHING, the two of a signed answer among them. The reads
+     * take [READS_A_MINUTE] of those at most, whatever asks for them, so an
+     * answer always finds room.
+     */
+    private fun pause(lane: Lane, now: Long): Long {
+        while (lane.recent.isNotEmpty() && now - lane.recent.first() >= MINUTE_MS) lane.recent.removeFirst()
+        val share = if (lane.recent.size < READS_A_MINUTE) 0 else lane.recent.first() + MINUTE_MS - now
+        val asked = if (lane.notBefore == Long.MIN_VALUE) 0 else lane.notBefore - now
+        return maxOf(share, asked, 0)
     }
 
     private suspend fun read(tenant: String): Outcome {
@@ -157,12 +201,12 @@ class WidgetCenter(
                     val now = clock()
                     keep(tenant, rec) { old ->
                         WidgetSnapshot(
-                            body = r.body, etag = r.etag, readAt = now,
+                            body = r.body, etag = r.etag, readAt = now, readTick = ticks(), boot = boot(),
                             skew = p.summary.asOf?.let { now - it.toEpochMilli() } ?: 0,
                             // The outcome of an answer stands until its question is gone from the summary.
-                            note = old?.note?.takeIf { n ->
+                            note = withNote(tenant, old)?.note?.takeIf { n ->
                                 n.state == AnswerNote.State.SENDING || p.summary.decisions.any { it.answer?.ask == n.ask }
-                            },
+                            }.also { if (notes.containsKey(tenant)) notes[tenant] = Held(it) },
                         )
                     }
                     Outcome.FRESH
@@ -174,12 +218,27 @@ class WidgetCenter(
                 ParsedSummary.Unreadable -> failed(tenant, rec)
             }
             DeviceApi.StateResult.Unchanged -> {
-                keep(tenant, rec) { it?.copy(readAt = clock(), problem = ReadProblem.NONE) }
+                keep(tenant, rec) { it?.copy(readAt = clock(), readTick = ticks(), boot = boot(), problem = ReadProblem.NONE) }
                 Outcome.UNCHANGED
             }
+            // A proxy, or a server just starting, answers 404 too. Only the
+            // server's own word that it does not serve this empties the widget.
             DeviceApi.StateResult.NotServed -> {
-                keep(tenant, rec) { WidgetSnapshot(problem = ReadProblem.SERVER_TOO_OLD) }
-                Outcome.TOO_OLD
+                val asked = readConfig(tenant)
+                val now = tenants.read().byId(tenant)?.device
+                when {
+                    now == null || !now.paired -> unpaired(tenant)
+                    asked && now.servesState != true -> {
+                        keep(tenant, now) { WidgetSnapshot(problem = ReadProblem.SERVER_TOO_OLD) }
+                        Outcome.TOO_OLD
+                    }
+                    else -> failed(tenant, now)
+                }
+            }
+            // Not a failure of the server, and nothing about what is held changed.
+            is DeviceApi.StateResult.Busy -> {
+                lanes[tenant]?.notBefore = ticks() + r.afterMs
+                Outcome.LATER
             }
             DeviceApi.StateResult.Revoked -> {
                 store.wipe(tenant)
@@ -241,7 +300,39 @@ class WidgetCenter(
      * wake lock are gone before the network answers.
      */
     fun onPush(tenant: String, all: Tenants) {
-        if (tenant in bindings.tenantsShown(all)) work.readSoon(tenant, ticks())
+        if (tenant !in bindings.tenantsShown(all)) return
+        val lane = lanes.getOrPut(tenant) { Lane() }
+        val now = ticks()
+        // A phone that was offline gets a hundred at once. One job that has not
+        // begun answers them all; a push that comes later than its beginning
+        // gets another. (A job that never came is given up on after a while.)
+        val needed = synchronized(lane) {
+            lane.signalledAt = now
+            (lane.jobAskedAt == Long.MIN_VALUE || now - lane.jobAskedAt > JOB_LOST_MS).also { if (it) lane.jobAskedAt = now }
+        }
+        if (needed) work.readSoon(tenant, now)
+    }
+
+    /**
+     * The job a push asked for: a read, but no sooner than [PUSH_EVERY_MS]
+     * after the last one began, and always one that begins after the last push.
+     */
+    suspend fun readForPush(tenant: String, askedAt: Long): Outcome {
+        val lane = lanes.getOrPut(tenant) { Lane() }
+        while (true) {
+            val asked = synchronized(lane) { maxOf(askedAt.coerceAtMost(ticks()), lane.signalledAt) }
+            val since = lane.startedAt
+            if (since > asked) break
+            val wait = if (since == Long.MIN_VALUE) 0 else since + PUSH_EVERY_MS - ticks()
+            if (wait <= 0) break
+            pauseFor(wait)
+        }
+        // From here on a push asks for another job: this one's read may be too early for it.
+        val asked = synchronized(lane) {
+            lane.jobAskedAt = Long.MIN_VALUE
+            maxOf(askedAt.coerceAtMost(ticks()), lane.signalledAt)
+        }
+        return refresh(tenant, asked)
     }
 
     /** The app opened or came back to the front. */
@@ -252,10 +343,24 @@ class WidgetCenter(
 
     /** The 15 minute job. */
     suspend fun onPeriodicJob() {
-        if (bindings.placed().isEmpty()) return
+        // Also with none placed: the last one may have gone while the phone was
+        // offline, and its server must still hear that no signal is wanted.
         prune()
         syncCapabilities()
-        refreshAll()
+        if (bindings.placed().isNotEmpty()) refreshAll()
+    }
+
+    /**
+     * The phone's clock or time zone was set: the times drawn are wrong, and
+     * the redraw that was waiting counts by the old clock.
+     */
+    suspend fun onClockSet() {
+        val placed = bindings.placed()
+        if (placed.isEmpty()) return
+        redrawWidgets()
+        val left = placed.map { view(it) }.filter { it.state == WidgetView.State.READY && !it.old }
+            .minOfOrNull { WidgetView.OLD_AFTER_MS - (it.now - it.readAt) } ?: return
+        work.redrawWhenOld(left.coerceIn(0, WidgetView.OLD_AFTER_MS))
     }
 
     /** Widgets were added, removed, or shown another server; [read]: some may show one that was not read yet. */
@@ -285,6 +390,8 @@ class WidgetCenter(
 
     /** [tenant]'s pairing ended or the server was removed: what was read of it goes, and its widgets say so. */
     suspend fun forget(tenant: String) {
+        notes.remove(tenant)
+        drafts.remove(tenant)
         store.wipe(tenant)
         redrawWidgets()
     }
@@ -299,22 +406,48 @@ class WidgetCenter(
     /** Where each message to a chief is, by the key the New task screen gave it. In this process only. */
     val messages: StateFlow<Map<String, StepUpStep>> = _messages.asStateFlow()
 
-    /** The step-up screen reports on a tap from a widget or the New task screen. */
+    /** What became of the last answer, by server: said even when it cannot be written down. */
+    private class Held(val note: AnswerNote?)
+
+    private val notes = ConcurrentHashMap<String, Held>()
+
+    /** What was typed as a new task and not sent, by server. In this process only: never on disk. */
+    val drafts = ConcurrentHashMap<String, String>()
+
+    /**
+     * The step-up screen reports on a tap from a widget or the New task screen.
+     * 🔴 It is called in the middle of a send, so nothing here may throw: a full
+     * disk or a failing Keystore must not take the app down with the answer.
+     */
     fun onStep(tenant: String, key: String, step: StepUpStep) {
         val ask = AnswerKey.askOf(key)
-        if (ask == null) _messages.update { it + (key to step) }
+        if (ask == null) {
+            _messages.update { it + (key to step) }
+        } else {
+            notes[tenant] = Held(noteOf(ask, step))
+        }
         scope.launch {
             if (ask != null) {
-                noteAnswer(tenant, ask, step)
-                redrawWidgets(tenant)
+                contained("note") { store.update(tenant) { it?.copy(note = notes[tenant]?.note) } }
+                contained("redraw") { redrawWidgets(tenant) }
             }
             val settled = step is StepUpStep.Ended && step.outcome !is AskOutcome.Failed
-            if (settled) refresh(tenant)
+            if (settled) contained("read") { refresh(tenant) }
         }
     }
 
-    private suspend fun noteAnswer(tenant: String, ask: Long, step: StepUpStep) {
-        val note = when (step) {
+    private suspend fun contained(what: String, f: suspend () -> Unit) {
+        try {
+            f()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "after a step: $what failed: ${e::class.simpleName}")
+        }
+    }
+
+    private fun noteOf(ask: Long, step: StepUpStep): AnswerNote? =
+        when (step) {
             StepUpStep.Sending -> AnswerNote(ask, AnswerNote.State.SENDING, at = clock())
             StepUpStep.Cancelled -> null
             is StepUpStep.Ended -> when (val o = step.outcome) {
@@ -323,14 +456,20 @@ class WidgetCenter(
                 is AskOutcome.Failed -> AnswerNote(ask, AnswerNote.State.FAILED, o.message, clock())
             }
         }
-        store.update(tenant) { it?.copy(note = note) }
-    }
 
     /** The New task screen has shown [key]'s end: forget it. */
     fun messageSeen(key: String) = _messages.update { it - key }
 
     companion object {
         private const val TAG = "MusterWidget"
+
+        /** Reads that pushes ask for begin at least this far apart, per server. */
+        const val PUSH_EVERY_MS = 10_000L
+
+        /** The most reads of one server in a minute, for whatever reason: a third of what muster allows the phone. */
+        const val READS_A_MINUTE = 20
+        private const val MINUTE_MS = 60_000L
+        private const val JOB_LOST_MS = 120_000L
 
         fun from(context: Context): WidgetCenter? = (context.applicationContext as? WidgetHost)?.widgets
     }

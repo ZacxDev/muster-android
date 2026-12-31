@@ -34,8 +34,22 @@ class WidgetViewTest {
     fun itIsOldAfterTwoMissedReads() {
         assertFalse(view(snapshot(body(), age = 34 * minute)).old)
         assertTrue(view(snapshot(body(), age = 36 * minute)).old)
-        // The clock was set back: the time shown is in the future, so it proves nothing.
+        // The clock was set back, and the phone restarted since: nothing says how old it is.
         assertTrue(view(snapshot(body(), age = -10 * minute)).old)
+    }
+
+    /** 🔴 A clock set back does not make old data new: the time since the phone started counts too, and the larger of the two wins. */
+    @Test
+    fun aClockSetBackDoesNotMakeItNew() {
+        val s = snapshot(body(), age = -3 * 60 * minute).copy(readTick = 1_000, boot = 4)
+        fun v(tick: Long, boot: Int = 4) = WidgetView.of(tenants(tenant("t1", device())), "t1", s, NOW, tick = tick, boot = boot)
+        assertTrue(v(1_000 + 40 * minute).old)
+        assertFalse("three hours back, and read five minutes ago", v(1_000 + 5 * minute).old)
+        assertTrue("another start of the phone: its count says nothing", v(1_000 + 5 * minute, boot = 5).old)
+        // Set forward is the clock's own word, as before.
+        assertTrue(WidgetView.of(tenants(tenant("t1", device())), "t1", snapshot(body(), age = 50 * minute).copy(readTick = 1, boot = 4), NOW, tick = 2, boot = 4).old)
+        // How long a question waited goes on from the read, not from the clock.
+        assertEquals(s.readAt + 5 * minute, v(1_000 + 5 * minute).now)
     }
 
     @Test

@@ -33,6 +33,12 @@ class TapIntentTest {
         for (a in all.indices) for (b in 0 until a) assertEquals(false, all[a].filterEquals(all[b]))
         assertEquals("/asks/1", all[2].getStringExtra(MainActivity.EXTRA_PATH))
         assertEquals("t2", all[2].getStringExtra(MusterApp.EXTRA_TENANT))
+        // A fragment survives the intent, the activity's own check and the shell's.
+        for (p in listOf("/tasks#menu", "/account#devices")) {
+            val extra = MusterApp.widgetTapIntent(app, "t1", p).getStringExtra(MainActivity.EXTRA_PATH)
+            val policy = dev.zacx.muster.feature.shell.OriginPolicy.forServer("https://a.example.test")!!
+            assertEquals("https://a.example.test$p", dev.zacx.muster.feature.shell.ShellNavigation.tapTarget(dev.zacx.muster.core.model.MusterPath.parse(extra), policy))
+        }
         // A widget with no server opens the app, and names none.
         assertEquals(null, MusterApp.widgetTapIntent(app, null, "/x").getStringExtra(MusterApp.EXTRA_TENANT))
     }

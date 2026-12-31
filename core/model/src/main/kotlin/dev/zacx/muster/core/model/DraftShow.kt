@@ -60,8 +60,13 @@ object PushCapabilities {
     /** What this build always advertises, sorted. A change re-registers the push endpoint. */
     val ADVERTISED: List<String> = listOf(DRAFT_MEDIA)
 
-    /** What this phone advertises now: [STATUS] too, while [widgetPlaced]. */
-    fun advertised(widgetPlaced: Boolean): List<String> = if (widgetPlaced) ADVERTISED + STATUS else ADVERTISED
+    /**
+     * What this phone advertises to a server now: [STATUS] too, while a widget
+     * shows it ([widgetPlaced]) and it serves the summary ([stateServed]). An
+     * older server drops the name without a word, and the phone would go on
+     * believing that it was taken.
+     */
+    fun advertised(widgetPlaced: Boolean, stateServed: Boolean): List<String> = if (widgetPlaced && stateServed) ADVERTISED + STATUS else ADVERTISED
 }
 
 /** Parses payload v2's `draft`. Anything malformed is null: no draft, so no button that needs one. */

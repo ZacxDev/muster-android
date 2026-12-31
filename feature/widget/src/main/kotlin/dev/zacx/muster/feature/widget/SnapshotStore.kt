@@ -44,6 +44,9 @@ data class WidgetSnapshot(
     val etag: String? = null,
     /** When muster last confirmed [body] (this phone's clock, ms); 0: never. */
     val readAt: Long = 0,
+    /** The same moment by the clock nobody can set (ms since the phone started), and which start that was; 0: not known. */
+    val readTick: Long = 0,
+    val boot: Int = 0,
     /** This phone's clock minus muster's at the read that brought [body], ms. */
     val skew: Long = 0,
     val problem: ReadProblem = ReadProblem.NONE,

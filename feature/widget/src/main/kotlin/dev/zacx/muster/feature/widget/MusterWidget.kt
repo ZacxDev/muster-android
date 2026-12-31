@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.util.Log
 import androidx.collection.intSetOf
 import androidx.compose.runtime.collectAsState
@@ -44,7 +45,7 @@ class MusterWidget : GlanceAppWidget(errorUiLayout = R.layout.widget_error) {
         val views = center.views(appWidgetId)
         provideContent {
             val v by views.collectAsState(first)
-            WidgetContent(v, RealActions(context, v.tenant, appWidgetId, center::openIntent))
+            WidgetContent(v, RealActions(context, v.tenant, v.server, appWidgetId, center::openIntent))
         }
     }
 
@@ -109,6 +110,12 @@ class MusterWidgetReceiver : GlanceAppWidgetReceiver() {
         later(context) { it.onWidgetsChanged() }
     }
 
+    /** The launcher gave it another size: the layouts are planned for the size it really has ([WidgetPlan]). */
+    override fun onAppWidgetOptionsChanged(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int, newOptions: Bundle) {
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        later(context) { it.redrawWidgets() }
+    }
+
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
         super.onDeleted(context, appWidgetIds)
         later(context) {
@@ -122,6 +129,22 @@ class MusterWidgetReceiver : GlanceAppWidgetReceiver() {
         val center = WidgetCenter.from(context) ?: return
         CoroutineScope(Dispatchers.Default).launch {
             runCatching { f(center) }.onFailure { Log.w("MusterWidget", "after a widget change: ${it::class.simpleName}") }
+        }
+    }
+}
+
+/** The clock or the time zone was set: what the widgets say about time is drawn again ([WidgetCenter.onClockSet]). */
+class WidgetClockReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Intent.ACTION_TIME_CHANGED && intent.action != Intent.ACTION_TIMEZONE_CHANGED) return
+        val center = WidgetCenter.from(context) ?: return
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.Default).launch {
+            try {
+                runCatching { center.onClockSet() }
+            } finally {
+                pending.finish()
+            }
         }
     }
 }

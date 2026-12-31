@@ -206,7 +206,7 @@ class MusterApp : Application(), Configuration.Provider, StepUpHost, WidgetHost 
     fun registrarFor(id: String) = newRegistrar(
         store(id), ::DeviceApi, { a -> keys.delete(a) }, local,
         stillPaired = { tenants.read().all.any { it.id != id && it.device.paired } },
-        capabilities = { PushCapabilities.advertised(widgetPlaced = widgets.isShown(id)) },
+        capabilities = { PushCapabilities.advertised(widgetPlaced = widgets.isShown(id), stateServed = store(id).read().servesState == true) },
         onEnded = { widgets.forget(id) },
     )
 

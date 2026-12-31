@@ -96,6 +96,7 @@ class PushRegistrar(
         return when (val c = withContext(io) { api(origin).config(token) }) {
             is DeviceApi.Result.Ok -> {
                 val cfg = c.value
+                val stateFlipped = r.servesState != cfg.features.state
                 val served = cfg.push.served && cfg.features.push && cfg.push.vapidPublicKey.isNotEmpty()
                 store.update {
                     it.copy(
@@ -107,6 +108,11 @@ class PushRegistrar(
                         pushNote = if (served) it.pushNote else "This muster server does not send push notifications.",
                     )
                 }
+                // What a server can use may have changed with it: a widget placed
+                // before its server was updated asks for the silent signal now. A
+                // failure here is retried by the background job.
+                if (stateFlipped) readvertise()
+                if (store.read().token == null) return ConfigResult.Revoked
                 if (served) ConfigResult.Register(cfg.push.vapidPublicKey) else ConfigResult.NoPush
             }
             DeviceApi.Result.Revoked -> { forget(); ConfigResult.Revoked }

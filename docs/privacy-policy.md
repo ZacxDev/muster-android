@@ -47,8 +47,8 @@ server's web pages, over HTTPS, and sends that server:
   server's last answer is still fresh.
 - **For the home screen widget, only while you have one placed:** the app asks
   each server that a widget shows for a short summary (with the device
-  credential): how many things need you, the first line of each open question,
-  and your agents' names and states. Never a chat. It asks when a notification
+  credential): how many things need you, the first line of each open question and
+  the agent's reason for it, and your agents' names and states. Never a chat. It asks when a notification
   or a silent signal arrives, after you answer, when you open the app or tap
   Refresh, and in the background check above. It also tells that server that
   this phone has a widget, so that the server sends the silent signal. On the

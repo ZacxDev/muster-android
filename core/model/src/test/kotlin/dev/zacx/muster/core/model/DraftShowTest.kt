@@ -81,7 +81,8 @@ class DraftShowTest {
     @Test
     fun thisBuildAdvertisesDraftMedia() {
         assertEquals(listOf("draft_media"), PushCapabilities.ADVERTISED)
-        assertEquals(listOf("draft_media"), PushCapabilities.advertised(widgetPlaced = false))
-        assertEquals(listOf("draft_media", "status-v1"), PushCapabilities.advertised(widgetPlaced = true))
+        assertEquals(listOf("draft_media"), PushCapabilities.advertised(widgetPlaced = false, stateServed = true))
+        assertEquals("an older server would drop it silently", listOf("draft_media"), PushCapabilities.advertised(widgetPlaced = true, stateServed = false))
+        assertEquals(listOf("draft_media", "status-v1"), PushCapabilities.advertised(widgetPlaced = true, stateServed = true))
     }
 }

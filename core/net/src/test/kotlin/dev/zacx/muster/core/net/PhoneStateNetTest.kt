@@ -64,6 +64,14 @@ class PhoneStateNetTest {
     }
 
     @Test
+    fun tooManyRequestsSaysWhenToAskAgain() {
+        for ((header, want) in listOf("45" to 45_000L, null to 60_000L, "soon" to 60_000L, "0" to 1_000L, "99999" to 900_000L)) {
+            server.enqueue(MockResponse.Builder().code(429).apply { header?.let { addHeader("Retry-After", it) } }.build())
+            assertEquals("$header", DeviceApi.StateResult.Busy(want), api.state(token, null))
+        }
+    }
+
+    @Test
     fun anOversizedBodyIsAFailureNeverCut() {
         answer(200, "x".repeat(DeviceApi.MAX_STATE + 1))
         assertTrue(api.state(token, null) is DeviceApi.StateResult.Failed)

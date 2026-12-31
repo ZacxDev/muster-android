@@ -178,6 +178,10 @@ class StepUpActivity : FragmentActivity() {
     private val handler = Handler(Looper.getMainLooper())
     private var work: Job? = null
     private var boundTask: Runnable? = null
+
+    /** All of the question, on this activity's own panel ([StepUpReview]). */
+    internal var review: StepUpReview? = null
+        private set
     private lateinit var host: StepUpHost
 
     private val io = object : StepUpFlow.Io<Tap, Ready> {
@@ -195,6 +199,10 @@ class StepUpActivity : FragmentActivity() {
                 },
             )
         }
+
+        override fun needsReview(tap: Tap) = tap.context != null
+
+        override fun review(attempt: Long, tap: Tap) = showReview(attempt, tap)
 
         override fun prepare(attempt: Long, tap: Tap) {
             work = lifecycleScope.launch { prepareTap(attempt, tap) }
@@ -231,6 +239,8 @@ class StepUpActivity : FragmentActivity() {
         override fun cancelWork() {
             work?.cancel()
             work = null
+            review?.dismiss()
+            review = null
         }
 
         override fun arm(attempt: Long, ms: Long) {
@@ -369,6 +379,23 @@ class StepUpActivity : FragmentActivity() {
         }
     }
 
+    /**
+     * 🔴 Everything the answer is an answer to, before the system's prompt: the
+     * prompt is Android's to draw, and Android 12 draws its description on ONE
+     * line. If it cannot be shown, nothing is sent.
+     */
+    private fun showReview(attempt: Long, tap: Tap) {
+        try {
+            require(tap.title.isNotBlank()) { "no question to show" }
+            review = StepUpReview(
+                this, listOf(tap.title, tap.context.orEmpty()), tap.request.answer.orEmpty(),
+                onGo = { flow.reviewed(attempt) }, onCancel = { flow.userCancelled(attempt) },
+            ).also { it.show() }
+        } catch (e: Exception) {
+            flow.failed(attempt, "review-not-shown", StepUpFlow.REVIEW_NOT_SHOWN)
+        }
+    }
+
     private fun showPrompt(attempt: Long, tap: Tap, ready: Ready) {
         val info = promptInfo(tap, ready.prepared, ready.pairing.keyTakesPin, getString(R.string.stepup_cancel))
         val result = object : StepUpSeams.PromptResult {
@@ -414,6 +441,8 @@ class StepUpActivity : FragmentActivity() {
         val path: String?,
         val request: AskRequest,
         val inApp: Boolean = false,
+        /** Why the agent asks; present: it and [title], the question, must be shown in full before the prompt. */
+        val context: String? = null,
     ) {
         /** For Logcat: the server, the notification and the action. Never the answer text. */
         fun describe() = "tenant=$tenant tag=$tag action=${request.action.wire}"
@@ -434,7 +463,10 @@ class StepUpActivity : FragmentActivity() {
                 if ((shownBody == null) != (shownMedia == null)) return null
                 val shown = shownBody?.let { ShownDraft(it, shownMedia!!.toList()) }
                 val request = runCatching { AskRequest(action, target, answer, shown) }.getOrNull() ?: return null
-                return Tap(tenant, tag, i.getStringExtra(EXTRA_TITLE).orEmpty(), i.getStringExtra(EXTRA_PATH), request, i.getBooleanExtra(EXTRA_IN_APP, false))
+                return Tap(
+                    tenant, tag, i.getStringExtra(EXTRA_TITLE).orEmpty(), i.getStringExtra(EXTRA_PATH), request, i.getBooleanExtra(EXTRA_IN_APP, false),
+                    i.getStringExtra(EXTRA_CONTEXT),
+                )
             }
         }
     }
@@ -462,6 +494,7 @@ class StepUpActivity : FragmentActivity() {
         internal const val EXTRA_TARGET = "dev.zacx.muster.stepup.TARGET"
         internal const val EXTRA_ANSWER = "dev.zacx.muster.stepup.ANSWER"
         internal const val EXTRA_IN_APP = "dev.zacx.muster.stepup.IN_APP"
+        internal const val EXTRA_CONTEXT = "dev.zacx.muster.stepup.CONTEXT"
         internal const val EXTRA_SHOWN_BODY = "dev.zacx.muster.stepup.SHOWN_BODY"
         internal const val EXTRA_SHOWN_MEDIA = "dev.zacx.muster.stepup.SHOWN_MEDIA"
 
@@ -544,9 +577,19 @@ class StepUpActivity : FragmentActivity() {
          * which prompts before anything is sent. [key] names the tap to
          * [StepUpHost.inAppStep]. What is sent is part of the intent's DATA
          * (hashed), so a button drawn for one answer can never share a
-         * PendingIntent with a later one for another.
+         * PendingIntent with a later one for another. [reason], why the agent
+         * asks: when there is one, it and [title] (the whole question) are shown in
+         * full, on this activity's own panel, before the prompt.
          */
-        fun inAppIntent(context: Context, tenant: String, key: String, title: String, path: String?, request: AskRequest): Intent =
+        fun inAppIntent(
+            context: Context,
+            tenant: String,
+            key: String,
+            title: String,
+            path: String?,
+            request: AskRequest,
+            reason: String? = null,
+        ): Intent =
             Intent(context, StepUpActivity::class.java)
                 .setData(
                     Uri.Builder().scheme("muster-in-app").opaquePart("$tenant/$key")
@@ -560,6 +603,7 @@ class StepUpActivity : FragmentActivity() {
                 .putExtra(EXTRA_ACTION, request.action.wire)
                 .putExtra(EXTRA_TARGET, request.target)
                 .putExtra(EXTRA_ANSWER, request.answer)
+                .putExtra(EXTRA_CONTEXT, reason)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
 
         /**

@@ -3,6 +3,10 @@ package dev.zacx.muster.feature.widget
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
+import android.os.Build
+import android.util.SizeF
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import dev.zacx.muster.core.auth.Tenants
 
@@ -16,6 +20,27 @@ import dev.zacx.muster.core.auth.Tenants
  */
 class WidgetBindings(private val context: Context) {
     private val prefs by lazy { context.getSharedPreferences("muster-widget", Context.MODE_PRIVATE) }
+
+    /**
+     * The sizes the launcher says widget [appWidgetId] has now (upright and on
+     * its side, folded and not), dp; none when it does not say.
+     */
+    fun sizes(appWidgetId: Int): List<DpSize> = runCatching {
+        val o = AppWidgetManager.getInstance(context).getAppWidgetOptions(appWidgetId)
+        val exact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            @Suppress("DEPRECATION") // the typed form is from Android 13
+            o.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES).orEmpty().map { DpSize(it.width.dp, it.height.dp) }
+        } else {
+            emptyList()
+        }
+        exact.ifEmpty {
+            fun dp(k: String) = o.getInt(k, 0).dp
+            listOf(
+                DpSize(dp(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH), dp(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)),
+                DpSize(dp(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH), dp(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)),
+            )
+        }.filter { it.width > 0.dp && it.height > 0.dp }.distinct()
+    }.getOrDefault(emptyList())
 
     /** The ids of every muster widget on a home screen now. */
     fun placed(): List<Int> =

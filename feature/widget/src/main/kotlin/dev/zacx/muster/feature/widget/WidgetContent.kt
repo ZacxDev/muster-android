@@ -3,7 +3,9 @@ package dev.zacx.muster.feature.widget
 import android.annotation.SuppressLint
 import android.os.Build
 import android.os.SystemClock
+import android.view.View
 import android.widget.RemoteViews
+import androidx.core.text.BidiFormatter
 import androidx.annotation.ColorRes
 import androidx.annotation.DrawableRes
 import androidx.compose.runtime.Composable
@@ -21,12 +23,12 @@ import androidx.glance.appwidget.AndroidRemoteViews
 import androidx.glance.appwidget.appWidgetBackground
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.lazy.LazyColumn
-import androidx.glance.appwidget.lazy.LazyListScope
 import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
 import androidx.glance.layout.Row
+import androidx.glance.layout.RowScope
 import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxHeight
 import androidx.glance.layout.fillMaxSize
@@ -78,6 +80,10 @@ internal object Tags {
     const val OPEN = "open"
     const val HEADLINE = "headline"
     const val MESSAGE = "message"
+    const val SERVER = "server"
+    const val CONTEXT = "context"
+    const val WAITED = "waited"
+    const val NEXT = "next"
 }
 
 /**
@@ -96,10 +102,10 @@ private val accent get() = colour(R.color.widget_accent)
 private val error get() = colour(R.color.widget_error)
 
 /** Everything the layouts read. */
-private class Scene(val v: WidgetView, val plan: WidgetPlan, val words: WidgetWords, val act: WidgetActions, val fit: TextFit, size: DpSize) {
+private class Scene(val v: WidgetView, val plan: WidgetPlan, val words: WidgetWords, val act: WidgetActions, val fit: TextFit) {
     /** Room for the content, dp. */
-    val width = size.width.value - 2 * Sizes.PAD
-    val height = size.height.value - 2 * WidgetPlan.padding(plan.shape)
+    val width = plan.size.width.value - 2 * Sizes.PAD
+    val height = plan.size.height.value - 2 * WidgetPlan.padding(plan.shape)
 
     /** The same for one column of the two that a wide widget has. */
     val column = if (plan.shape == WidgetPlan.Shape.WIDE) (width - Sizes.COLUMN_GAP) / 2 else width
@@ -107,7 +113,25 @@ private class Scene(val v: WidgetView, val plan: WidgetPlan, val words: WidgetWo
     fun onOneLine(s: String, sp: Float = Sizes.SMALL, within: Float = width, bold: Boolean = false) = fit.width(s, sp, bold) <= within
 
     val main: ColorProvider get() = if (v.uncertain) dim else text
-    val strong: ColorProvider get() = if (v.uncertain) dim else accent
+
+    /** For a number that asks for something: not for a 0, and not for what is no longer certain. */
+    fun alert(n: Int?): ColorProvider = if (v.uncertain || n == null || n == 0) main else accent
+
+    /** The ONE button that stands out: the first answer, else what opens the question, else a new task. None while nothing is certain. */
+    enum class Primary { ANSWER, OPEN, TASK, NONE }
+
+    val primary: Primary = when {
+        v.uncertain -> Primary.NONE
+        plan.answers.isNotEmpty() -> Primary.ANSWER
+        plan.open -> Primary.OPEN
+        else -> Primary.TASK
+    }
+
+    private val links = v.summary?.links
+    val needsYou = links?.needsYou ?: MusterPages.NEEDS_YOU
+    val working = links?.working ?: MusterPages.AGENTS
+    val finished = links?.finished ?: MusterPages.AGENTS
+    val settings = links?.settings ?: MusterPages.DEVICES
 }
 
 private fun GlanceModifier.onTap(a: Action?): GlanceModifier = if (a == null) this else clickable(a)
@@ -116,6 +140,10 @@ private fun GlanceModifier.spoken(s: String): GlanceModifier = semantics { conte
 
 private fun GlanceModifier.tag(t: String): GlanceModifier = semantics { testTag = t }
 
+/**
+ * Every text goes through here. In a right-to-left layout each is marked with
+ * its own direction, or an English question gets its "?" on the wrong side.
+ */
 @Composable
 private fun Words(
     s: String,
@@ -126,7 +154,7 @@ private fun Words(
     lines: Int = 1,
     align: TextAlign = TextAlign.Start,
 ) = Text(
-    s, modifier,
+    if (LocalContext.current.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL) BidiFormatter.getInstance(true).unicodeWrap(s) else s, modifier,
     TextStyle(color = colour, fontSize = size.sp, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal, textAlign = align), maxLines = lines,
 )
 
@@ -135,11 +163,9 @@ private fun Words(
 internal fun WidgetContent(v: WidgetView, act: WidgetActions) {
     val context = LocalContext.current
     val words = WidgetWords(context)
-    val note = v.note?.takeIf { it.ask == v.top?.answer?.ask }?.let(words::note)
     val fit = AndroidTextFit(context)
-    val plan = WidgetPlan.of(LocalSize.current, v, fit, note)
-    val scene = Scene(v, plan, words, act, fit, LocalSize.current)
-    val line = plan.shape == WidgetPlan.Shape.LINE
+    val plan = WidgetPlan.of(LocalSize.current, v, fit, words)
+    val scene = Scene(v, plan, words, act, fit)
     val whole = when (v.state) {
         WidgetView.State.CHOOSE_SERVER -> act.choose()
         WidgetView.State.UNREACHABLE -> act.refresh()
@@ -154,7 +180,7 @@ internal fun WidgetContent(v: WidgetView, act: WidgetActions) {
     ) {
         when {
             v.state != WidgetView.State.READY -> Message(scene)
-            line -> Line(scene)
+            plan.shape == WidgetPlan.Shape.LINE -> Line(scene)
             plan.shape == WidgetPlan.Shape.SMALL -> Small(scene)
             plan.shape == WidgetPlan.Shape.SQUARE -> Square(scene)
             plan.shape == WidgetPlan.Shape.STRIP -> Strip(scene)
@@ -170,7 +196,7 @@ internal fun WidgetContent(v: WidgetView, act: WidgetActions) {
 @Composable
 private fun Message(s: Scene) {
     val low = s.plan.shape in setOf(WidgetPlan.Shape.LINE, WidgetPlan.Shape.SMALL, WidgetPlan.Shape.STRIP)
-    val whole = if (s.v.refreshing) s.words.age(s.v) else s.words.message(s.v.state)
+    val whole = if (s.v.refreshing) s.words.text(R.string.widget_updating) else s.words.message(s.v.state)
     val size = if (low) Sizes.SMALL else Sizes.BODY
     val lines = s.fit.lines(whole, size, s.width)
     val m = if (lines * s.fit.line(size) <= s.height) whole else s.words.messageShort(s.v.state)
@@ -189,73 +215,126 @@ private fun Message(s: Scene) {
 
 // --- small sizes ------------------------------------------------------------------
 
+/** One line, or two very small ones: what there is, and when that was. */
 @Composable
 private fun Line(s: Scene) {
+    val at = s.words.clock(s.v.readAt, s.v.now)
+    val spoken = s.words.headline(s.v) + ". " + s.words.ageSpoken(s.v)
+    val tap = s.act.open(s.needsYou)
+    if (s.plan.level == 0) {
+        Column(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            val one = s.words.headlineShort(s.v) { s.onOneLine(it, bold = true) }
+            Words(
+                one, s.alert(s.words.count(s.v)),
+                GlanceModifier.semantics {
+                    testTag = Tags.HEADLINE
+                    contentDescription = spoken
+                }.onTap(tap),
+                size = Sizes.SMALL, bold = true,
+            )
+            Foot(s, narrow = true)
+        }
+        return
+    }
+    // Large text: "All clear · 14:32", or the number alone beside the time. Never the one without the other.
+    val fits = { x: String -> s.onOneLine(x, bold = true) }
+    val short = s.words.text(R.string.widget_join, s.words.headline(s.v, short = true), at).takeIf { s.v.headline != WidgetView.Headline.WasClear }
+    val all = listOfNotNull(
+        s.v.serverShort?.let { name -> short?.let { s.words.text(R.string.widget_join, it, name) } },
+        short, s.words.text(R.string.widget_join, s.words.number(s.words.count(s.v)), at),
+        s.words.text(R.string.widget_join, s.words.number(s.words.count(s.v)), at.substringBefore(", ")),
+    )
+    val one = all.firstOrNull(fits) ?: all.last()
+    // The last resort is a smaller letter, not a missing time.
+    val size = if (fits(one)) Sizes.SMALL else (Sizes.SMALL * 0.94f * s.width / s.fit.width(one, Sizes.SMALL, bold = true)).coerceAtLeast(7f)
     Column(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-        val lines = if (2 * s.fit.line(Sizes.SMALL) <= s.height) 2 else 1
         Words(
-            s.words.headlineShort(s.v) { s.fit.lines(it, Sizes.SMALL, s.width, bold = true) <= lines }, if (s.v.headline is WidgetView.Headline.Count) s.strong else s.main,
+            one, s.main,
             GlanceModifier.semantics {
-                testTag = Tags.HEADLINE
-                contentDescription = s.words.headline(s.v) + ". " + s.words.ageSpoken(s.v)
-            }.onTap(s.act.open(MusterPages.NEEDS_YOU)),
-            size = Sizes.SMALL, bold = true, lines = lines,
+                testTag = Tags.AGE
+                contentDescription = spoken
+            }.onTap(tap),
+            size = size, bold = true,
         )
     }
 }
 
-/** "2 need you", or the sentence that there is nothing. [narrow]: two cells wide. */
+/** "2 need you", or the sentence that there is nothing, in at most [room] dp of height. [narrow]: two cells wide. */
 @Composable
-private fun Headline(s: Scene, narrow: Boolean) {
+private fun Headline(s: Scene, narrow: Boolean, room: Float = s.height, small: Boolean = false) {
     val h = s.v.headline
     val n = (h as? WidgetView.Headline.Count)?.n
     val digits = s.words.number(n)
-    val digitSize = if ((narrow && digits.length > 1) || s.fit.line(Sizes.BIG) > s.height) Sizes.NUMBER else Sizes.BIG
+    val digitSize = if ((narrow && digits.length > 1) || s.fit.line(Sizes.BIG) > room) Sizes.NUMBER else Sizes.BIG
     // The big number, while it and every word beside it can be drawn whole (at the largest text sizes they cannot).
-    val beside = s.width - s.fit.width(digits, digitSize, bold = true) - Sizes.GAP
-    val big = !s.plan.compact && (h is WidgetView.Headline.Count || h is WidgetView.Headline.Unknown) &&
-        s.fit.line(digitSize) <= s.height && s.words.needWord(n).split(' ').all { s.fit.width(it, Sizes.BODY, bold = true) <= beside }
+    val beside = s.column - s.fit.width(digits, digitSize, bold = true) - Sizes.GAP
+    val word = s.words.needWord(n)
+    val wordLines = if (s.fit.width(word, Sizes.BODY, bold = true) <= beside) 1 else 2
+    val big = !small && (h is WidgetView.Headline.Count || h is WidgetView.Headline.Unknown) &&
+        s.fit.line(digitSize) <= room && wordLines * s.fit.line(Sizes.BODY) <= room &&
+        word.split(' ').all { s.fit.width(it, Sizes.BODY, bold = true) <= beside }
     val mod = GlanceModifier.fillMaxWidth().semantics {
         testTag = Tags.HEADLINE
         contentDescription = s.words.headline(s.v)
-    }.onTap(s.act.open(MusterPages.NEEDS_YOU))
+    }.onTap(s.act.open(s.needsYou))
     if (!big) {
         val long = s.words.headline(s.v)
-        val size = if (s.plan.compact) Sizes.SMALL else Sizes.BODY
-        val lines = if (s.plan.compact) 1 else (s.height / s.fit.line(Sizes.BODY)).toInt().coerceIn(1, 2)
+        val size = if (small) Sizes.SMALL else Sizes.BODY
+        val lines = if (small) 1 else (room / s.fit.line(Sizes.BODY)).toInt().coerceIn(1, 2)
         val fits = { x: String -> s.fit.lines(x, size, s.column, bold = true) <= lines }
-        val short = s.plan.compact || (narrow && h !is WidgetView.Headline.Clear) || !fits(long)
+        val short = small || (narrow && h !is WidgetView.Headline.Clear) || !fits(long)
         val sentence = if (short) s.words.headlineShort(s.v, fits) else long
-        Words(
-            sentence, s.main, mod, size = size, bold = true, lines = lines,
-        )
+        Words(sentence, s.main, mod, size = size, bold = true, lines = lines)
         return
     }
     Row(mod, verticalAlignment = Alignment.CenterVertically) {
-        Words(digits, s.strong, size = digitSize, bold = true)
+        Words(digits, s.alert(n), size = digitSize, bold = true)
         Spacer(GlanceModifier.width(Sizes.GAP.dp))
-        Words(s.words.needWord(n), s.main, GlanceModifier.defaultWeight(), bold = true, lines = 2)
+        Words(word, s.main, GlanceModifier.defaultWeight(), bold = true, lines = wordLines)
     }
 }
 
+/**
+ * 🔴 When what is shown was read: in every layout, in every state, first of all
+ * when all is well. A widget whose app is stopped goes on saying "nothing
+ * needs you" for days, and this is all that tells. Beside it, whose it is when
+ * the phone has several servers, else [beside] when both can be read whole.
+ */
 @Composable
-private fun Age(s: Scene, narrow: Boolean = false, modifier: GlanceModifier = GlanceModifier, align: TextAlign = TextAlign.Start) {
-    Words(
-        s.words.age(s.v, narrow) { s.onOneLine(it, within = s.column) }, dim,
-        modifier.semantics {
-            testTag = Tags.AGE
-            contentDescription = s.words.ageSpoken(s.v)
-        },
-        size = Sizes.SMALL, align = align,
-    )
+private fun Foot(s: Scene, narrow: Boolean = false, beside: String = "", tap: Action? = null) {
+    val name = s.v.server
+    val room = s.column - (if (name == null) 0f else minOf(s.column * 0.4f, s.fit.width(s.v.serverShort.orEmpty(), Sizes.SMALL) + Sizes.GAP))
+    val age = s.words.age(s.v, narrow || name != null && !s.v.unreachable) { s.onOneLine(it, within = room) }
+    // The last resort is a smaller letter, never a time that is cut.
+    val size = if (s.onOneLine(age, within = room)) Sizes.SMALL else (Sizes.SMALL * 0.94f * room / s.fit.width(age, Sizes.SMALL)).coerceAtLeast(7f)
+    val left = s.column - s.fit.width(age, size) - Sizes.GAP
+    val start = if (name != null) (if (s.onOneLine(name, within = left)) name else s.v.serverShort.orEmpty()) else beside.takeIf { s.onOneLine(it, within = left - Sizes.GAP) }.orEmpty()
+    Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        val alone = start.isEmpty() && !narrow
+        if (start.isNotEmpty() || !narrow) {
+            var m = GlanceModifier.defaultWeight()
+            if (name != null) m = m.semantics { testTag = Tags.SERVER; contentDescription = name } else if (start.isNotEmpty()) m = m.onTap(tap)
+            Words(start, dim, m, size = Sizes.SMALL)
+        }
+        Words(
+            age, dim,
+            GlanceModifier.semantics {
+                testTag = Tags.AGE
+                contentDescription = s.words.ageSpoken(s.v)
+            },
+            size = size,
+        )
+        // With nothing beside it, in the middle.
+        if (alone) Spacer(GlanceModifier.defaultWeight())
+    }
 }
 
 @Composable
 private fun Small(s: Scene) {
     Column(GlanceModifier.fillMaxSize()) {
-        Headline(s, narrow = true)
+        Headline(s, narrow = true, room = s.height - s.fit.line(Sizes.SMALL), small = s.plan.level > 0)
         Spacer(GlanceModifier.defaultWeight())
-        if (s.plan.updated) Age(s, narrow = true)
+        Foot(s, narrow = true)
     }
 }
 
@@ -269,53 +348,56 @@ private fun Square(s: Scene) {
                 if (s.plan.header) Words(d.who, s.main, bold = true)
                 Words(d.line.ifEmpty { d.who }, s.main, GlanceModifier.tag(Tags.QUESTION), lines = s.plan.questionLines)
                 val waited = s.words.waited(s.v, d)
-                if (s.plan.counts && waited != null) Words(LocalContext.current.getString(R.string.widget_waiting, waited), dim, size = Sizes.SMALL)
+                if (s.plan.waited && waited != null) {
+                    val long = s.words.text(R.string.widget_waiting, waited)
+                    Words(if (s.onOneLine(long)) long else waited, dim, GlanceModifier.tag(Tags.WAITED), size = Sizes.SMALL)
+                }
             }
-        } else if (s.plan.counts) {
-            Spacer(GlanceModifier.height(Sizes.GAP.dp))
-            val c = s.v.summary!!.counts
-            if (c.working != null || s.v.summary.partial) Words(s.words.number(c.working) + " " + s.words.agentState(AgentState.WORKING), dim, size = Sizes.SMALL)
-            if (c.finished != null || s.v.summary.partial) Words(s.words.number(c.finished) + " " + s.words.agentState(AgentState.FINISHED), dim, size = Sizes.SMALL)
+        }
+        if (s.plan.countLines > 0) {
+            Column(GlanceModifier.fillMaxWidth().padding(top = Sizes.GAP.dp).onTap(s.act.open(s.working))) {
+                s.words.countLines(s.v).take(s.plan.countLines).forEach { Words(it, dim, size = Sizes.SMALL) }
+            }
         }
         Spacer(GlanceModifier.defaultWeight())
-        Age(s, narrow = true)
+        Foot(s, narrow = true)
     }
 }
 
 @Composable
 private fun Strip(s: Scene) {
-    val sum = s.v.summary!!
-    if (s.plan.compact && s.v.uncertain) {
-        // Large text: the numbers on one line, so that their age still fits.
+    if (s.plan.level == 2) {
+        // Large text: a sentence, so that the time still fits under it.
         Column(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-            Headline(s, narrow = false)
-            Age(s)
+            Headline(s, narrow = false, room = s.height - s.fit.line(Sizes.SMALL), small = true)
+            Foot(s)
         }
         return
     }
     Column(GlanceModifier.fillMaxSize()) {
         Row(GlanceModifier.fillMaxWidth().defaultWeight(), verticalAlignment = Alignment.CenterVertically) {
-            // An old "nothing" is not a nothing now.
-            val n = when (val h = s.v.headline) {
-                is WidgetView.Headline.Count -> h.n
-                WidgetView.Headline.Clear -> 0
-                else -> null
-            }
+            val n = s.words.count(s.v)
             val at = GlanceModifier.defaultWeight().fillMaxHeight()
-            // With large text, as many as can be read whole; what needs you is always the first.
-            val words = listOf(s.words.needWord(n), s.words.agentState(AgentState.WORKING), s.words.agentState(AgentState.FINISHED))
-            val columns = (3 downTo 2).firstOrNull { k -> words.take(k).all { s.onOneLine(it, within = s.width / k - 2) } } ?: 1
-            Number(s, n, s.words.needWord(n), s.words.needSpoken(n), at, s.strong, MusterPages.NEEDS_YOU)
-            val c = sum.counts
-            if (columns > 1 && (c.working != null || sum.partial)) {
-                Number(s, c.working, s.words.agentState(AgentState.WORKING), s.words.countNamed(c.working, R.string.widget_working), at, s.main, MusterPages.AGENTS)
-            }
-            if (columns > 2 && (c.finished != null || sum.partial)) {
-                Number(s, c.finished, s.words.agentState(AgentState.FINISHED), s.words.countNamed(c.finished, R.string.widget_finished), at, s.main, MusterPages.AGENTS)
-            }
+            Number(s, n, s.words.needWord(n), s.words.needSpoken(n), at, s.alert(n), s.needsYou)
+            Counts(s, at, others = 2, first = s.words.needWord(n))
         }
-        if (s.plan.updated) Age(s, modifier = GlanceModifier.fillMaxWidth(), align = TextAlign.Center)
+        Foot(s)
     }
+}
+
+/** Working and finished as large numbers: at most [others] of them, and only as many as can be read whole beside [first]. */
+@Composable
+private fun RowScope.Counts(s: Scene, at: GlanceModifier, others: Int, first: String? = null) {
+    val sum = s.v.summary ?: return
+    val c = sum.counts
+    val all = listOf(
+        Triple(c.working, R.string.widget_working, s.working), Triple(c.finished, R.string.widget_finished, s.finished),
+    ).filter { it.first != null || sum.partial }.take(others)
+    val lead = if (first == null) 0 else 1
+    val k = (all.size downTo 1).firstOrNull { k ->
+        (listOfNotNull(first) + all.take(k).map { s.words.text(it.second) }).all { s.onOneLine(it, within = s.column / (k + lead) - 2) }
+    } ?: 0
+    all.take(k).forEach { (n, word, path) -> Number(s, n, s.words.text(word), s.words.countNamed(n, word), at, s.main, path) }
 }
 
 @Composable
@@ -324,7 +406,7 @@ private fun Number(s: Scene, n: Int?, word: String, spoken: String, modifier: Gl
         modifier.spoken(spoken).onTap(s.act.open(path)),
         verticalAlignment = Alignment.CenterVertically, horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Words(s.words.number(n), colour, size = if (s.plan.compact) Sizes.BODY else Sizes.NUMBER, bold = true, align = TextAlign.Center)
+        Words(s.words.number(n), colour, size = if (s.plan.level > 0) Sizes.BODY else Sizes.NUMBER, bold = true, align = TextAlign.Center)
         Words(word, s.main, size = Sizes.SMALL, align = TextAlign.Center)
     }
 }
@@ -352,21 +434,16 @@ private fun Button(label: String, spoken: String, action: Action?, main: Boolean
     }
 }
 
-/** The most urgent question, what became of the last answer to it, and its buttons. Shared by every size from 4x2 up. */
+/** The most urgent question, why it is asked, what became of the last answer to it, and its buttons. Shared by every size from 4x2 up. */
 @Composable
 private fun Top(s: Scene) {
-    val context = LocalContext.current
     val d = s.v.top
     if (d == null) {
         Column(GlanceModifier.fillMaxWidth()) {
             Headline(s, narrow = false)
             if (s.v.headline is WidgetView.Headline.Count) {
-                if (s.v.summary?.numbersOnly != true) Words(context.getString(R.string.widget_see_them), dim, size = Sizes.SMALL)
-                if (s.plan.open) {
-                    Spacer(GlanceModifier.height(Sizes.GAP.dp))
-                    val label = context.getString(R.string.widget_open_question)
-                    Button(label, label, s.act.open(MusterPages.NEEDS_YOU), true, Tags.OPEN, GlanceModifier.fillMaxWidth())
-                }
+                if (s.v.summary?.numbersOnly != true) Words(s.words.text(R.string.widget_see_them), dim, size = Sizes.SMALL)
+                if (s.plan.open) OpenButton(s, s.needsYou)
             }
         }
         return
@@ -382,11 +459,21 @@ private fun Top(s: Scene) {
                 Spacer(GlanceModifier.height((Sizes.GAP / 2).dp))
             }
             Words(d.line.ifEmpty { d.who }, s.main, GlanceModifier.tag(Tags.QUESTION), lines = s.plan.questionLines)
+            if (s.plan.contextLines > 0) {
+                Words(
+                    d.context.orEmpty(), dim, GlanceModifier.padding(top = (Sizes.GAP / 2).dp).tag(Tags.CONTEXT),
+                    size = Sizes.SMALL, lines = s.plan.contextLines,
+                )
+            }
         }
         if (note != null && s.plan.noteLines > 0) {
-            Spacer(GlanceModifier.height((Sizes.GAP / 2).dp))
+            val said = when (s.plan.note) {
+                WidgetPlan.Note.AGAIN -> s.words.text(R.string.widget_not_sent_again)
+                WidgetPlan.Note.OPEN -> s.words.text(R.string.widget_not_sent_open)
+                else -> s.words.note(note).orEmpty()
+            }
             Words(
-                s.words.note(note).orEmpty(), if (note.state == AnswerNote.State.FAILED) error else dim, GlanceModifier.tag(Tags.NOTE),
+                said, if (note.state == AnswerNote.State.FAILED) error else dim, GlanceModifier.padding(top = (Sizes.GAP / 2).dp).tag(Tags.NOTE),
                 size = Sizes.SMALL, lines = s.plan.noteLines,
             )
         }
@@ -399,17 +486,25 @@ private fun Top(s: Scene) {
                         row.forEachIndexed { i, at ->
                             if (i > 0) Spacer(GlanceModifier.width(Sizes.GAP.dp))
                             val o = options[at]
-                            Button(o, context.getString(R.string.widget_answer_spoken, o), s.act.answer(d, o), at == 0 && !s.v.uncertain, Tags.ANSWER, GlanceModifier.defaultWeight())
+                            Button(o, s.words.text(R.string.widget_answer_spoken, o), s.act.answer(d, o), at == 0 && s.primary == Scene.Primary.ANSWER, Tags.ANSWER, GlanceModifier.defaultWeight())
                         }
                     }
                 }
             }
         }
-        if (s.plan.open) {
-            Spacer(GlanceModifier.height(Sizes.GAP.dp))
-            val label = context.getString(R.string.widget_open_question)
-            Button(label, label, s.act.open(d.path), s.plan.answers.isEmpty() && !s.v.uncertain, Tags.OPEN, GlanceModifier.fillMaxWidth())
-        }
+        if (s.plan.open) OpenButton(s, d.path)
+    }
+}
+
+@Composable
+private fun OpenButton(s: Scene, path: String?) {
+    // A question with no buttons here is answered in muster: say so, and it is what to do, not what is missing.
+    val d = s.v.top
+    val there = d != null && s.plan.answers.isEmpty() && d.id.startsWith("ask:") && s.v.note?.takeIf { it.ask == d.answer?.ask } == null
+    val label = s.words.text(if (there) R.string.widget_open_to_answer else R.string.widget_open_question)
+    Column(GlanceModifier.fillMaxWidth()) {
+        Spacer(GlanceModifier.height(Sizes.GAP.dp))
+        Button(label, label, s.act.open(path), s.primary == Scene.Primary.OPEN, Tags.OPEN, GlanceModifier.fillMaxWidth())
     }
 }
 
@@ -417,145 +512,223 @@ private fun Top(s: Scene) {
 private fun Card(s: Scene) {
     Column(GlanceModifier.fillMaxSize()) {
         Top(s)
+        if (s.plan.glimpse > 0) Glimpse(s)
+        if (s.plan.numbers) {
+            Row(GlanceModifier.fillMaxWidth().padding(top = Sizes.GAP.dp)) { Counts(s, GlanceModifier.defaultWeight(), others = 2) }
+        }
         Spacer(GlanceModifier.defaultWeight())
-        if (s.plan.updated) {
-            Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                // Beside the time only when both can be read whole.
-                val counts = s.words.counts(s.v).takeIf { s.plan.counts && s.onOneLine(it + s.words.age(s.v), within = s.width - 2 * Sizes.GAP) }.orEmpty()
-                Words(counts, dim, GlanceModifier.defaultWeight(), size = Sizes.SMALL)
-                Age(s)
-            }
+        val more = s.v.unlisted.takeIf { it > 0 && s.v.top != null }
+        Foot(s, beside = if (more != null) s.words.more(more) else s.words.counts(s.v), tap = s.act.open(if (more != null) s.needsYou else s.working))
+    }
+}
+
+/** Who is working, and who finished last, one line each: what a card without a list does with its space. */
+@Composable
+private fun Glimpse(s: Scene) {
+    val agents = s.v.summary?.agents.orEmpty()
+    val last = agents.filter { it.state == AgentState.FINISHED }.maxByOrNull { it.since?.toEpochMilli() ?: 0 }
+    val going = agents.filter { it.state != AgentState.FINISHED }
+    val n = s.plan.glimpse.coerceAtMost(9)
+    val shown = going.take(if (last == null || n < 2) n else n - 1).ifEmpty { listOfNotNull(last) }
+    val rows = if (last != null && last !in shown && shown.size < n) shown + last else shown
+    val high = WidgetPlan.glimpseRow(s.fit)
+    var m = GlanceModifier.fillMaxWidth().padding(top = Sizes.GAP.dp)
+    // A thing to tap is at least 48 dp high; below that the tap is the whole widget's.
+    if (rows.size * high >= Sizes.TOUCH) m = m.onTap(s.act.open(s.working))
+    Column(m) { rows.forEach { AgentRow(s, it, high, tap = false) } }
+}
+
+// --- large sizes --------------------------------------------------------------------
+
+/** One element of a list: its height before it is stretched, and whether it may be. */
+private class Item(val height: Float, val grows: Boolean, val draw: @Composable (Float) -> Unit)
+
+/**
+ * A list that scrolls. Its rows are stretched a little so that the last one in
+ * view is whole, and keep their ends clear of the scroll bar.
+ */
+@Composable
+private fun Rows(items: List<Item>, height: Float, modifier: GlanceModifier) {
+    val more = WidgetPlan.stretch(items.map { it.height to it.grows }, height)
+    LazyColumn(modifier) {
+        items.forEach { i ->
+            item { Box(GlanceModifier.fillMaxWidth().padding(end = SCROLL_BAR.dp)) { i.draw(i.height + if (i.grows) more else 0f) } }
         }
     }
 }
 
-// --- large sizes --------------------------------------------------------------------
+private const val SCROLL_BAR = 8f
 
 @Composable
 private fun Large(s: Scene) {
     Column(GlanceModifier.fillMaxSize()) {
         Top(s)
-        LazyColumn(GlanceModifier.fillMaxWidth().defaultWeight().padding(top = Sizes.GAP.dp)) {
-            otherDecisions(s)
-            agents(s)
-        }
-        if (s.plan.updated) Age(s, modifier = GlanceModifier.fillMaxWidth(), align = TextAlign.Center)
-        Footer(s)
+        Rows(decisionItems(s) + goingItems(s) + finishedItems(s) + moreItem(s), s.plan.list, GlanceModifier.fillMaxWidth().defaultWeight().padding(top = Sizes.GAP.dp))
+        Under(s)
     }
 }
 
+/** What needs you and what is done on the left, what goes on on the right. */
 @Composable
 private fun Wide(s: Scene) {
     Row(GlanceModifier.fillMaxSize()) {
         Column(GlanceModifier.defaultWeight().fillMaxHeight()) {
             Top(s)
-            if ((s.v.summary?.decisions?.size ?: 0) > 1) {
-                LazyColumn(GlanceModifier.fillMaxWidth().defaultWeight().padding(top = Sizes.GAP.dp)) { otherDecisions(s) }
-            } else {
+            val left = decisionItems(s) + if (s.v.summary?.numbersOnly == true) emptyList() else finishedItems(s)
+            if (left.isEmpty()) {
                 Spacer(GlanceModifier.defaultWeight())
+            } else {
+                Rows(left, s.plan.list, GlanceModifier.fillMaxWidth().defaultWeight().padding(top = Sizes.GAP.dp))
             }
-            if (s.plan.updated) Age(s, modifier = GlanceModifier.fillMaxWidth())
-            Footer(s)
+            Under(s)
         }
         Spacer(GlanceModifier.width(Sizes.COLUMN_GAP.dp))
-        LazyColumn(GlanceModifier.defaultWeight().fillMaxHeight()) { agents(s) }
+        Rows(goingItems(s) + moreItem(s), s.height, GlanceModifier.defaultWeight().fillMaxHeight())
     }
 }
 
+/** Under a list, set off from it by a rule: the time, the chief, a new task, refresh. */
 @Composable
-private fun Footer(s: Scene) {
-    val context = LocalContext.current
-    Row(GlanceModifier.fillMaxWidth().padding(top = Sizes.GAP.dp), verticalAlignment = Alignment.CenterVertically) {
-        val chief = s.v.summary?.chief
-        if (chief != null) {
-            val n = chief.unread ?: 0
-            val label = if (n > 0) context.getString(R.string.widget_chief_new, n) else context.getString(R.string.widget_chief)
-            Button(label, label, s.act.open(chief.path), false, Tags.CHIEF, GlanceModifier.defaultWeight())
-            Spacer(GlanceModifier.width(Sizes.GAP.dp))
-        }
-        if (s.v.canMessage) {
-            val label = context.getString(R.string.widget_new_task)
-            Button(label, label, s.act.newTask(), true, Tags.NEW_TASK, GlanceModifier.defaultWeight())
-        }
-        if (chief == null && !s.v.canMessage) Spacer(GlanceModifier.defaultWeight())
-        Box(
-            GlanceModifier.size(Sizes.TOUCH.dp).semantics {
-                testTag = Tags.REFRESH
-                contentDescription = context.getString(R.string.widget_refresh)
-            }.onTap(s.act.refresh()),
-            contentAlignment = Alignment.Center,
-        ) {
-            Image(ImageProvider(R.drawable.widget_ic_refresh), contentDescription = null, modifier = GlanceModifier.size(24.dp))
-        }
-    }
-}
-
-private fun LazyListScope.otherDecisions(s: Scene) {
-    s.v.summary?.decisions.orEmpty().drop(1).forEach { d ->
-        item {
-            val label = listOf(d.who, d.line).filter { it.isNotEmpty() }.joinToString(": ")
-            val waited = s.words.waited(s.v, d)
-            ListRow(s, R.drawable.widget_dot_needs, label, listOfNotNull(label, waited).joinToString(", "), s.act.open(d.path)) {
-                if (waited != null) Words(waited, dim, size = Sizes.SMALL)
+private fun Under(s: Scene) {
+    Column(GlanceModifier.fillMaxWidth()) {
+        Spacer(GlanceModifier.fillMaxWidth().height(1.dp).background(R.color.widget_button))
+        Spacer(GlanceModifier.height(4.dp))
+        Foot(s)
+        Row(GlanceModifier.fillMaxWidth().padding(top = Sizes.GAP.dp), verticalAlignment = Alignment.CenterVertically) {
+            val chief = s.v.summary?.chief
+            if (chief != null) {
+                val n = chief.unread ?: 0
+                val label = if (n > 0) s.words.text(R.string.widget_chief_new, n) else s.words.text(R.string.widget_chief)
+                Button(label, label, s.act.open(chief.path), false, Tags.CHIEF, GlanceModifier.defaultWeight())
+                Spacer(GlanceModifier.width(Sizes.GAP.dp))
+            }
+            if (s.v.canMessage) {
+                val label = s.words.text(R.string.widget_new_task)
+                Button(label, label, s.act.newTask(), s.primary == Scene.Primary.TASK, Tags.NEW_TASK, GlanceModifier.defaultWeight())
+            }
+            if (chief == null && !s.v.canMessage) Spacer(GlanceModifier.defaultWeight())
+            Box(
+                GlanceModifier.size(Sizes.TOUCH.dp).semantics {
+                    testTag = Tags.REFRESH
+                    contentDescription = s.words.text(R.string.widget_refresh)
+                }.onTap(s.act.refresh()),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(ImageProvider(R.drawable.widget_ic_refresh), contentDescription = null, modifier = GlanceModifier.size(24.dp))
             }
         }
     }
 }
 
-private fun LazyListScope.agents(s: Scene) {
-    val sum = s.v.summary ?: return
+/** The questions after the first. From 4x4 up the next one is there with its own words, not only its beginning. */
+private fun decisionItems(s: Scene): List<Item> {
+    val sum = s.v.summary ?: return emptyList()
+    val tall = s.plan.shape == WidgetPlan.Shape.WIDE || s.plan.size.height.value >= 400
+    val out = sum.decisions.drop(1).mapIndexed { i, d ->
+        val waited = s.words.waited(s.v, d)
+        val label = listOf(d.who, d.line).filter { it.isNotEmpty() }.joinToString(": ")
+        val spoken = listOfNotNull(label, waited).joinToString(", ")
+        if (i == 0 && tall && d.who.isNotEmpty() && d.line.isNotEmpty()) {
+            val w = s.column - SCROLL_BAR - 16
+            val lines = s.fit.lines(d.line, Sizes.BODY, w).coerceAtMost(2)
+            val why = d.context?.let { s.fit.lines(it, Sizes.SMALL, w).coerceAtMost(2) } ?: 0
+            val high = maxOf(Sizes.TOUCH, s.fit.line(Sizes.BODY) * (1 + lines) + s.fit.line(Sizes.SMALL) * why + 12)
+            Item(high, true) { h ->
+                Row(GlanceModifier.fillMaxWidth().height(h.dp).spoken(spoken).onTap(s.act.open(d.path)), verticalAlignment = Alignment.CenterVertically) {
+                    Dot(R.drawable.widget_dot_needs)
+                    Column(GlanceModifier.defaultWeight()) {
+                        Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Words(d.who, s.main, GlanceModifier.defaultWeight(), bold = true)
+                            if (waited != null) Words(waited, dim, size = Sizes.SMALL)
+                        }
+                        Words(d.line, s.main, GlanceModifier.tag(Tags.NEXT), lines = lines)
+                        if (why > 0) Words(d.context.orEmpty(), dim, size = Sizes.SMALL, lines = why)
+                    }
+                }
+            }
+        } else {
+            Item(rowHeight(s), true) { h ->
+                ListRow(s, R.drawable.widget_dot_needs, label, spoken, s.act.open(d.path), h) {
+                    if (waited != null) Words(waited, dim, size = Sizes.SMALL)
+                }
+            }
+        }
+    }
+    if (s.v.unlisted == 0 || s.v.top == null) return out
+    return out + link(s, s.words.more(s.v.unlisted), s.needsYou)
+}
+
+private fun link(s: Scene, label: String, path: String) = Item(rowHeight(s), true) { h ->
+    Row(GlanceModifier.fillMaxWidth().height(h.dp).onTap(s.act.open(path)), verticalAlignment = Alignment.CenterVertically) {
+        Words(label, accent, size = Sizes.BUTTON, bold = true)
+    }
+}
+
+private fun line(s: Scene, text: String, lines: Int = s.fit.lines(text, Sizes.SMALL, s.column - SCROLL_BAR)) =
+    Item(lines * s.fit.line(Sizes.SMALL) + 4, false) { Words(text, dim, size = Sizes.SMALL, lines = lines) }
+
+private fun heading(s: Scene, title: String) =
+    Item(s.fit.line(Sizes.SMALL) + Sizes.GAP, false) { Words(title, dim, GlanceModifier.padding(top = Sizes.GAP.dp), size = Sizes.SMALL, bold = true) }
+
+/** Who is working or quiet; on a phone set to numbers only, the numbers and where to change that. */
+private fun goingItems(s: Scene): List<Item> {
+    val sum = s.v.summary ?: return emptyList()
     val c = sum.counts
-    if (sum.partial) item { Words(LocalContext.current.getString(R.string.widget_partial), dim, size = Sizes.SMALL, lines = 2) }
+    val out = mutableListOf<Item>()
+    if (sum.partial) out += line(s, s.words.text(R.string.widget_partial))
     if (sum.numbersOnly) {
-        item { Words(s.words.counts(s.v, quiet = true), s.main, bold = true, lines = 2) }
-        item {
-            val context = LocalContext.current
-            val change = context.getString(R.string.widget_change)
-            Row(GlanceModifier.fillMaxWidth().height(maxOf(Sizes.TOUCH, 2 * s.fit.line(Sizes.SMALL) + 4).dp).onTap(s.act.open(MusterPages.DEVICES)), verticalAlignment = Alignment.CenterVertically) {
-                Words(context.getString(R.string.widget_numbers_only), dim, GlanceModifier.defaultWeight(), size = Sizes.SMALL, lines = 2)
-                Words(change, accent, size = Sizes.BUTTON, bold = true)
+        val high = s.fit.line(Sizes.NUMBER) + s.fit.line(Sizes.SMALL) + Sizes.GAP
+        out += Item(high, false) { h -> Row(GlanceModifier.fillMaxWidth().height(h.dp)) { Counts(s, GlanceModifier.defaultWeight(), others = 2) } }
+        out += Item(maxOf(Sizes.TOUCH, 2 * s.fit.line(Sizes.SMALL) + 4), false) { h ->
+            Row(GlanceModifier.fillMaxWidth().height(h.dp).onTap(s.act.open(s.settings)), verticalAlignment = Alignment.CenterVertically) {
+                Words(s.words.text(R.string.widget_numbers_only), dim, GlanceModifier.defaultWeight(), size = Sizes.SMALL, lines = 2)
+                Words(s.words.text(R.string.widget_change), accent, size = Sizes.BUTTON, bold = true)
             }
         }
-        return
+        return out
     }
-    val shown = sum.agents.take(MAX_AGENT_ROWS)
-    val going = shown.filter { it.state != AgentState.FINISHED }
-    val finished = shown.filter { it.state == AgentState.FINISHED }
+    val going = sum.agents.take(MAX_AGENT_ROWS).filter { it.state != AgentState.FINISHED }
     if (going.isNotEmpty()) {
-        item { SectionTitle(s, listOfNotNull(title(s, c.working, AgentState.WORKING), title(s, c.quiet, AgentState.QUIET).takeIf { (c.quiet ?: 0) > 0 }).joinToString(" · ")) }
-        going.forEach { a -> item { AgentRow(s, a) } }
+        out += heading(
+            s, listOfNotNull(title(s, c.working, AgentState.WORKING), title(s, c.quiet, AgentState.QUIET).takeIf { (c.quiet ?: 0) > 0 }).joinToString(" · "),
+        )
+        going.forEach { a -> out += Item(rowHeight(s), true) { h -> AgentRow(s, a, h) } }
+    } else if (c.working == 0 && !s.v.uncertain) {
+        out += line(s, s.words.text(R.string.widget_no_agents))
     }
-    if (finished.isNotEmpty()) {
-        item { SectionTitle(s, title(s, c.finished, AgentState.FINISHED)) }
-        finished.forEach { a -> item { AgentRow(s, a) } }
-    }
-    if (sum.agents.isEmpty() && c.working == 0 && !s.v.uncertain) {
-        item { Words(LocalContext.current.getString(R.string.widget_no_agents), dim, size = Sizes.SMALL, lines = 2) }
-    }
-    val all = listOf(c.working, c.quiet, c.finished).sumOf { it ?: 0 }
-    if (sum.agents.size > shown.size || (sum.agents.isNotEmpty() && all > shown.size)) {
-        item {
-            val more = LocalContext.current.getString(R.string.widget_more)
-            Row(GlanceModifier.fillMaxWidth().height(rowHeight()).onTap(s.act.open(MusterPages.AGENTS)), verticalAlignment = Alignment.CenterVertically) {
-                Words(more, accent, size = Sizes.BUTTON, bold = true)
-            }
-        }
-    }
+    return out
 }
 
-private fun title(s: Scene, n: Int?, state: AgentState): String = if (n == null) s.words.agentState(state) else "$n ${s.words.agentState(state)}"
+private fun finishedItems(s: Scene): List<Item> {
+    val sum = s.v.summary ?: return emptyList()
+    val finished = sum.agents.take(MAX_AGENT_ROWS).filter { it.state == AgentState.FINISHED }
+    if (finished.isEmpty()) return emptyList()
+    return listOf(heading(s, s.words.finishedTitle(s.v))) + finished.map { a -> Item(rowHeight(s), true) { h -> AgentRow(s, a, h) } }
+}
+
+/** The one row for all the agents that are not listed. */
+private fun moreItem(s: Scene): List<Item> {
+    val sum = s.v.summary ?: return emptyList()
+    val all = listOf(sum.counts.working, sum.counts.quiet, sum.counts.finished).sumOf { it ?: 0 }
+    val shown = minOf(sum.agents.size, MAX_AGENT_ROWS)
+    if (sum.agents.isEmpty() || (sum.agents.size <= shown && all <= shown)) return emptyList()
+    return listOf(link(s, s.words.text(R.string.widget_more), s.working))
+}
+
+private fun title(s: Scene, n: Int?, state: AgentState): String = if (n == null) s.words.agentState(state) else s.words.text(R.string.widget_count_named, n, s.words.agentState(state))
+
+private fun rowHeight(s: Scene) = maxOf(Sizes.TOUCH, s.fit.line(Sizes.BODY) + 8)
 
 @Composable
-private fun SectionTitle(s: Scene, title: String) = Words(title, dim, GlanceModifier.padding(top = (Sizes.GAP / 2).dp), size = Sizes.SMALL, bold = true)
+private fun Dot(@DrawableRes dot: Int) = Row {
+    Image(ImageProvider(dot), contentDescription = null, modifier = GlanceModifier.size(8.dp))
+    Spacer(GlanceModifier.width(8.dp))
+}
 
 @Composable
-private fun rowHeight() = maxOf(Sizes.TOUCH, AndroidTextFit(LocalContext.current).line(Sizes.BODY) + 8).dp
-
-@Composable
-private fun ListRow(s: Scene, @DrawableRes dot: Int, label: String, spoken: String, action: Action?, end: @Composable () -> Unit) {
-    Row(GlanceModifier.fillMaxWidth().height(rowHeight()).spoken(spoken).onTap(action), verticalAlignment = Alignment.CenterVertically) {
-        Image(ImageProvider(dot), contentDescription = null, modifier = GlanceModifier.size(8.dp))
-        Spacer(GlanceModifier.width(8.dp))
+private fun ListRow(s: Scene, @DrawableRes dot: Int, label: String, spoken: String, action: Action?, height: Float, end: @Composable () -> Unit) {
+    Row(GlanceModifier.fillMaxWidth().height(height.dp).spoken(spoken).onTap(action), verticalAlignment = Alignment.CenterVertically) {
+        Dot(dot)
         Words(label, s.main, GlanceModifier.defaultWeight())
         Spacer(GlanceModifier.width(8.dp))
         end()
@@ -563,32 +736,30 @@ private fun ListRow(s: Scene, @DrawableRes dot: Int, label: String, spoken: Stri
 }
 
 @Composable
-private fun AgentRow(s: Scene, a: PhoneSummary.Agent) {
-    val context = LocalContext.current
+private fun AgentRow(s: Scene, a: PhoneSummary.Agent, height: Float, tap: Boolean = true) {
     val since = a.since?.let(s.v::local)
     val state = s.words.agentState(a.state)
-    val spoken = if (since == null) {
-        context.getString(R.string.widget_agent_spoken, a.name, state)
-    } else {
-        context.getString(R.string.widget_agent_spoken_since, a.name, state, s.words.clock(since, s.v.now))
-    }
-    val label = if (a.state == AgentState.QUIET) context.getString(R.string.widget_quiet_mark, a.name) else a.name
+    val at = since?.let { s.words.clock(it, s.v.now) }
+    val spoken = if (at == null) s.words.text(R.string.widget_agent_spoken, a.name, state) else s.words.text(R.string.widget_agent_spoken_since, a.name, state, at)
+    val label = if (a.state == AgentState.QUIET) s.words.text(R.string.widget_quiet_mark, a.name) else a.name
     val dot = if (a.state == AgentState.WORKING && !s.v.uncertain) R.drawable.widget_dot_working else R.drawable.widget_dot_quiet
-    ListRow(s, dot, label, spoken, s.act.open(a.path)) {
-        when {
-            since == null -> Unit
-            a.state == AgentState.FINISHED -> Words(s.words.clock(since, s.v.now), dim, size = Sizes.SMALL)
-            a.state == AgentState.QUIET -> Words(s.words.ago((s.v.now - since).coerceAtLeast(0)), dim, size = Sizes.SMALL)
+    // The name comes first: with large text the time gets shorter, then goes.
+    val room = s.column * 0.45f
+    fun fitting(vararg ways: String?) = ways.filterNotNull().firstOrNull { s.onOneLine(it, within = room) }
+    ListRow(s, dot, label, spoken, if (tap) s.act.open(a.path) else null, height) {
+        val gone = since?.let { (s.v.now - it).coerceAtLeast(0) }
+        val said = when {
+            since == null || gone == null -> null
+            // Under its own heading the time says enough; among the others it says what happened.
+            a.state == AgentState.FINISHED -> if (tap) fitting(at) else fitting(s.words.text(R.string.widget_finished_at, at!!), at)
+            a.state == AgentState.QUIET -> fitting(s.words.ago(gone))
             // Not known to be running still: when it began, not a clock that goes on by itself.
-            // The name comes first: with large text the time gets shorter, then goes.
-            s.v.uncertain -> {
-                val at = s.words.clock(since, s.v.now)
-                val room = s.column * 0.45f
-                val said = listOf(context.getString(R.string.widget_since, at), at).firstOrNull { s.onOneLine(it, within = room) }
-                if (said != null) Words(said, dim, size = Sizes.SMALL)
-            }
-            else -> Running((s.v.now - since).coerceAtLeast(0))
+            s.v.uncertain -> fitting(s.words.text(R.string.widget_since, at!!), at)
+            !s.words.canRun -> fitting(s.words.ago(gone))
+            else -> null
         }
+        if (said != null) Words(said, dim, size = Sizes.SMALL)
+        else if (gone != null && a.state == AgentState.WORKING && !s.v.uncertain && s.words.canRun) Running(gone)
     }
 }
 

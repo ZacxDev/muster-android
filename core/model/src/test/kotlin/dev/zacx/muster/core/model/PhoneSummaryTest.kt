@@ -94,6 +94,33 @@ class PhoneSummaryTest {
         assertNull(long.answer)
     }
 
+    /** 🔴 A reason that is there but could not be read whole takes the buttons away: nobody answers without it. */
+    @Test
+    fun theAgentsReasonIsKeptWholeOrThereAreNoButtons() {
+        fun d(context: String) = ok(full.replace(""""path":"/asks/2164",""", """"path":"/asks/2164",$context""")).decisions.single()
+        d(""""context":"The old one hides the search.",""").let {
+            assertEquals("The old one hides the search.", it.context)
+            assertEquals(2164L, it.answer?.ask)
+        }
+        assertEquals(280, d(""""context":"${"x".repeat(280)}",""").context?.length)
+        assertEquals(2164L, d(""""context":"${"x".repeat(280)}",""").answer?.ask)
+        for (bad in listOf("\"${"x".repeat(281)}\"", "7", "[\"a\"]", "{}")) assertNull(bad, d(""""context":$bad,""").answer)
+        for (none in listOf("", """"context":null,""", """"context":"",""")) {
+            assertNull(none, d(none).context)
+            assertEquals(none, 2164L, d(none).answer?.ask)
+        }
+    }
+
+    @Test
+    fun theServersOwnListPagesAreReadAndCheckedLikeEveryPath() {
+        assertEquals(PhoneSummary.Links(), ok(full).links)
+        val s = ok(full.replace(""""chief":""", """"links":{"needs_you":"/attention?all=1","working":"https://evil.test/","finished":"/done","settings":7},"chief":"""))
+        assertEquals(PhoneSummary.Links(needsYou = "/attention?all=1", finished = "/done"), s.links)
+        // As muster sends them: the fragments stay.
+        val built = ok(full.replace(""""chief":""", """"links":{"needs_you":"/asks","working":"/tasks#menu","finished":"/tasks#menu","settings":"/account#devices"},"chief":"""))
+        assertEquals(PhoneSummary.Links("/asks", "/tasks#menu", "/tasks#menu", "/account#devices"), built.links)
+    }
+
     @Test
     fun onlyAMusterPathIsKept() {
         for (p in listOf("https://evil.test/x", "//evil.test", "javascript:alert(1)", "")) {

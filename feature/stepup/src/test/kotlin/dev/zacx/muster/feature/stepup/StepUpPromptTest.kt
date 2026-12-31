@@ -187,6 +187,92 @@ class StepUpPromptTest {
         assertEquals(emptyList<Shown>(), app.outcomes)
     }
 
+    private val question = "muster.example.test · Which header should the new page use?"
+    private val reason = "The old header hides the search on small screens. ".repeat(5).trim()
+
+    private fun openWithReason(q: String = question): ActivityController<StepUpActivity> =
+        Robolectric.buildActivity(StepUpActivity::class.java, StepUpActivity.inAppIntent(app, "t1", "widget-ask:41", q, null, inApp, reason = reason)).setup()
+
+    private fun texts(v: android.view.View): List<String> = when (v) {
+        is android.widget.TextView -> listOf(v.text.toString())
+        is android.view.ViewGroup -> (0 until v.childCount).flatMap { texts(v.getChildAt(it)) }
+        else -> emptyList()
+    }
+
+    /**
+     * 🔴 A question with a reason: the whole question, the whole reason and the
+     * chosen answer are on the screen before anything is asked of muster, and
+     * going on is possible only once their end was in view.
+     */
+    @Test
+    fun aReasonIsShownInFullBeforeAnythingElseHappens() {
+        val c = openWithReason()
+        ShadowLooper.idleMainLooper()
+        assertEquals(StepUpFlow.Phase.REVIEWING, c.get().phase)
+        assertEquals("not even the pairing was looked up", emptyList<String>(), app.asked)
+        assertEquals(emptyList<Any>(), seams.prompts)
+        val r = c.get().review!!
+        assertEquals(listOf(question, reason, "Your answer: ship it"), texts(r.scroll))
+        for (t in listOf(question, reason)) {
+            val v = ArrayList<android.view.View>().also { r.scroll.findViewsWithText(it, t, android.view.View.FIND_VIEWS_WITH_TEXT) }.single() as android.widget.TextView
+            assertEquals("no line limit", Int.MAX_VALUE, v.maxLines)
+            assertEquals(null, v.ellipsize)
+        }
+        val go = r.dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE)
+        // Laid out too low to show it all: not yet.
+        fun lay(h: Int) {
+            r.scroll.measure(exactly(600), exactly(h))
+            r.scroll.layout(0, 0, 600, h)
+            r.scroll.viewTreeObserver.dispatchOnGlobalLayout()
+        }
+        go.isEnabled = false
+        lay(60)
+        assertFalse(go.isEnabled)
+        r.scroll.scrollTo(0, 100_000)
+        r.scroll.viewTreeObserver.dispatchOnGlobalLayout()
+        assertTrue("its end was reached", go.isEnabled)
+
+        go.performClick()
+        await { seams.prompts.isNotEmpty() }
+        assertEquals(emptyList<Any>(), seams.sent)
+        val (sig, result) = seams.prompts.single()
+        result.succeeded(sig)
+        await { app.steps.size == 2 }
+        assertEquals(inApp, seams.sent.single().first)
+    }
+
+    private fun exactly(px: Int) = android.view.View.MeasureSpec.makeMeasureSpec(px, android.view.View.MeasureSpec.EXACTLY)
+
+    @Test
+    fun turningBackAtTheReasonSendsNothing() {
+        val c = openWithReason()
+        ShadowLooper.idleMainLooper()
+        c.get().review!!.dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).performClick()
+        ShadowLooper.idleMainLooper()
+        assertEquals(listOf(Triple("t1", "widget-ask:41", StepUpStep.Cancelled)), app.steps.toList())
+        assertEquals(emptyList<Any>(), seams.prompts)
+        assertTrue(c.get().isFinishing)
+    }
+
+    /** 🔴 A reason with no question to show beside it cannot be shown in full: not sent. */
+    @Test
+    fun aReasonThatCannotBeShownWithItsQuestionIsNotSent() {
+        val c = openWithReason(q = "")
+        ShadowLooper.idleMainLooper()
+        assertEquals(listOf(Triple("t1", "widget-ask:41", StepUpStep.Ended(AskOutcome.Failed(StepUpFlow.REVIEW_NOT_SHOWN)))), app.steps.toList())
+        assertEquals(emptyList<Any>(), seams.prompts)
+        assertEquals(emptyList<Any>(), seams.sent)
+        assertTrue(c.get().isFinishing)
+    }
+
+    /** No reason: straight to the prompt, as before. */
+    @Test
+    fun withoutAReasonThereIsNoExtraStep() {
+        val c = openInApp()
+        assertEquals(null, c.get().review)
+        assertEquals(1, seams.prompts.size)
+    }
+
     /** The prompt for a message to the chief shows the message itself. */
     @Test
     fun theMessagePromptShowsTheMessage() {

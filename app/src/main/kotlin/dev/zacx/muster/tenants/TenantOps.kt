@@ -99,15 +99,19 @@ class TenantOps(
         if (done.isNotEmpty()) repo.update { it.copy(profilesToDelete = it.profilesToDelete - done) }
     }
 
-    /** Unpairs tenant [id] and keeps it as a server to sign in to and pair again. */
+    /**
+     * Unpairs tenant [id] and keeps it as a server to sign in to and pair
+     * again. On the phone first: a server that is slow to answer, or does not,
+     * must not keep names and questions on the home screen meanwhile.
+     */
     suspend fun unpair(id: String) {
         val t = repo.read().byId(id) ?: return
         val token = t.device.token
+        repo.updateDevice(id) { it.unpaired() }
+        runCatching { onEnded(id) }
         if (token != null) withContext(io) { runCatching { api(t.origin).unpair(token) } }
         runCatching { unregisterPush(t.pushInstance) }
         t.device.keyAlias?.let { a -> withContext(io) { runCatching { deleteKey(a) } } }
-        repo.updateDevice(id) { it.unpaired() }
-        runCatching { onEnded(id) }
         local.forget(cancelRefresh = repo.read().all.none { it.device.paired })
     }
 }

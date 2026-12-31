@@ -3,6 +3,7 @@ package dev.zacx.muster.core.model
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -26,6 +27,7 @@ data class PhoneSummary(
     val decisions: List<Decision>,
     val agents: List<Agent>,
     val chief: Chief?,
+    val links: Links = Links(),
 ) {
     /** 🔴 null is "not known" (a read failed, or the feature is off). It is never drawn as 0. */
     data class Counts(val needsYou: Int?, val working: Int?, val finished: Int?, val quiet: Int?)
@@ -39,6 +41,8 @@ data class PhoneSummary(
         val path: String?,
         /** The one single-choice question this phone may answer, or null: open it instead. */
         val answer: Answer?,
+        /** Why the agent asks, in its own words, or null: it gave no reason. */
+        val context: String? = null,
     )
 
     data class Answer(val ask: Long, val options: List<String>)
@@ -46,6 +50,9 @@ data class PhoneSummary(
     enum class AgentState { WORKING, QUIET, FINISHED }
 
     data class Agent(val id: String, val name: String, val state: AgentState, val since: Instant?, val path: String?)
+
+    /** This server's pages behind the numbers; null: it did not say. */
+    data class Links(val needsYou: String? = null, val working: String? = null, val finished: String? = null, val settings: String? = null)
 
     data class Chief(val unread: Int?, val path: String?)
 }
@@ -74,6 +81,7 @@ object PhoneSummaryParser {
     const val MAX_AGENTS = 30
     const val MAX_LINE = 140
     const val MAX_NAME = 100
+    const val MAX_CONTEXT = 280
     const val MAX_OPTIONS = 4
     const val MAX_OPTION = 40
 
@@ -98,6 +106,9 @@ object PhoneSummaryParser {
                 decisions = if (numbers) emptyList() else list(o["decisions"]).mapNotNull(::decision).take(MAX_DECISIONS),
                 agents = if (numbers) emptyList() else list(o["agents"]).mapNotNull(::agent).take(MAX_AGENTS),
                 chief = (o["chief"] as? JsonObject)?.let { PhoneSummary.Chief(count(it["unread"]), path(it["path"])) },
+                links = (o["links"] as? JsonObject)?.let {
+                    PhoneSummary.Links(path(it["needs_you"]), path(it["working"]), path(it["finished"]), path(it["settings"]))
+                } ?: PhoneSummary.Links(),
             ),
         )
     }
@@ -109,9 +120,14 @@ object PhoneSummaryParser {
         val who = PayloadV2Parser.cut(str(o["who"])?.trim().orEmpty(), MAX_NAME)
         if (raw.isEmpty() && who.isEmpty()) return null
         val line = PayloadV2Parser.cut(raw, MAX_LINE)
-        // A line this app had to cut is not the whole question: no buttons under it.
-        val answer = if (raw.isNotEmpty() && line == raw) answer(o["answer"]) else null
-        return PhoneSummary.Decision(id, who, line, time(o["since"]), path(o["path"]), answer)
+        val given = o["context"]?.takeIf { it !is JsonNull }
+        val reason = str(given)?.trim()
+        val context = reason?.takeIf { it.isNotEmpty() }?.let { PayloadV2Parser.cut(it, MAX_CONTEXT) }
+        // 🔴 A question this app had to cut, or a reason it had to cut or could
+        // not read, is not all there is to know: no buttons under it.
+        val all = raw.isNotEmpty() && line == raw && (given == null || (reason != null && context.orEmpty() == reason))
+        val answer = if (all) answer(o["answer"]) else null
+        return PhoneSummary.Decision(id, who, line, time(o["since"]), path(o["path"]), answer, context)
     }
 
     private fun answer(e: JsonElement?): PhoneSummary.Answer? {

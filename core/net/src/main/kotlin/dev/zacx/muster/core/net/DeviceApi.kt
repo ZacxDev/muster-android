@@ -266,6 +266,9 @@ class DeviceApi(
         /** muster ended this pairing. */
         data object Revoked : StateResult
 
+        /** 429: ask again in [afterMs] (muster's Retry-After; a minute when it does not say). */
+        data class Busy(val afterMs: Long) : StateResult
+
         data class Failed(val status: Int, val message: String) : StateResult
     }
 
@@ -293,6 +296,7 @@ class DeviceApi(
                     // Only muster's own refusal ends the pairing (see [answer]).
                     r.code == 401 && errorOf(text) == DEVICE_TOKEN_REFUSAL -> StateResult.Revoked
                     r.code == 404 -> StateResult.NotServed
+                    r.code == 429 -> StateResult.Busy((r.header("Retry-After")?.trim()?.toLongOrNull()?.coerceIn(1, 900) ?: 60) * 1000)
                     else -> StateResult.Failed(r.code, "muster answered ${r.code}")
                 }
             }
