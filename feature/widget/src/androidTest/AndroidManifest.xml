@@ -3,7 +3,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application android:supportsRtl="true">
         <activity
-            android:name=".HomeScreenActivity"
+            android:name="dev.zacx.muster.feature.widget.HomeScreenActivity"
             android:configChanges="orientation|screenSize|screenLayout|uiMode|fontScale|locale|layoutDirection"
             android:exported="false"
             android:theme="@android:style/Theme.Material.NoActionBar" />
