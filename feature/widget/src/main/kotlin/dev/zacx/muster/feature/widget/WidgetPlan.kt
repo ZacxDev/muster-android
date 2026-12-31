@@ -17,6 +17,9 @@ interface TextFit {
 
     fun lines(text: String, sp: Float, width: Float, bold: Boolean = false): Int
 
+    /** [lines] lines of one text, which stand closer together than as many texts under each other. */
+    fun block(lines: Int, sp: Float): Float
+
     /** [text] on one line. */
     fun width(text: String, sp: Float, bold: Boolean = false): Float
 }
@@ -26,6 +29,9 @@ class AndroidTextFit(context: Context) : TextFit {
     private val dm = context.resources.displayMetrics
 
     override fun line(sp: Float): Float = layout("Ag", sp, 10_000f, false).height / dm.density
+
+    override fun block(lines: Int, sp: Float): Float =
+        if (lines <= 0) 0f else layout(List(lines) { "Ag" }.joinToString("\n"), sp, 10_000f, false).height / dm.density
 
     override fun lines(text: String, sp: Float, width: Float, bold: Boolean): Int = layout(text, sp, width, bold).lineCount
 
@@ -221,7 +227,7 @@ internal data class WidgetPlan(
         /** The height of what is said about "does anything need me?". */
         private fun headline(v: WidgetView, w: Float, fit: TextFit, words: WidgetWords): Float = when (v.headline) {
             is WidgetView.Headline.Count, WidgetView.Headline.Unknown -> maxOf(fit.line(Sizes.BIG), if (w < 120) 2 * fit.line(Sizes.BODY) else 0f)
-            else -> fit.lines(words.headline(v), Sizes.BODY, w, bold = true).coerceAtMost(2) * fit.line(Sizes.BODY)
+            else -> fit.block(fit.lines(words.headline(v), Sizes.BODY, w, bold = true).coerceAtMost(2), Sizes.BODY)
         }
 
         /**
@@ -237,7 +243,7 @@ internal data class WidgetPlan(
             val small = fit.line(Sizes.SMALL)
             val button = button(fit) + Sizes.GAP
             // Under a list: a rule, the time, the buttons. It may not go below a row and a piece of the next.
-            val under = foot(fit) + if (list) button + Sizes.GAP + 1f else 0f
+            val under = foot(fit) + if (list) button + 1f else 0f
             val room = h - under
             val decisions = v.summary?.decisions?.size ?: 0
             val lists = shape == Shape.LIST || decisions > 1 || v.unlisted > 0 || finished(v) > 0
@@ -268,7 +274,10 @@ internal data class WidgetPlan(
             val full = said?.let(words::note)
             val failed = said?.state == AnswerNote.State.FAILED
             fun lines(s: String?) = s?.let { fit.lines(it, Sizes.SMALL, w) } ?: 0
-            fun tall(lines: Int) = if (lines > 0) lines * small + Sizes.GAP / 2 else 0f
+            fun tall(lines: Int) = if (lines > 0) fit.block(lines, Sizes.SMALL) + Sizes.GAP / 2 else 0f
+
+            /** How many of [most] lines have room in [height]. */
+            fun fitting(most: Int, sp: Float, height: Float) = (most downTo 1).firstOrNull { fit.block(it, sp) <= height } ?: 0
 
             var plan: WidgetPlan? = null
             if (rows.isNotEmpty()) {
@@ -278,7 +287,7 @@ internal data class WidgetPlan(
                 } else {
                     listOf((if (full == null) Note.NONE else Note.FULL) to lines(full))
                 }
-                val asked = want * body + rows.size * button
+                val asked = fit.block(want, Sizes.BODY) + rows.size * button
                 ways.firstOrNull { asked + tall(it.second) <= left }?.let { (note, n) ->
                     left -= asked + tall(n)
                     plan = WidgetPlan(shape, questionLines = want, answers = rows, note = note, noteLines = n)
@@ -291,8 +300,8 @@ internal data class WidgetPlan(
                 left -= tall(n)
                 val open = left >= body + button
                 if (open) left -= button
-                val lines = (left / body).toInt().coerceIn(1, want)
-                left -= lines * body
+                val lines = fitting(want, Sizes.BODY, left).coerceAtLeast(1)
+                left -= fit.block(lines, Sizes.BODY)
                 plan = WidgetPlan(shape, questionLines = lines, whole = lines == want, open = open, note = note, noteLines = n)
             }
             var p = plan!!
@@ -302,7 +311,7 @@ internal data class WidgetPlan(
             }
             val why = lines(top.context)
             if (why > 0) {
-                val can = ((left - Sizes.GAP / 2) / small).toInt().coerceAtLeast(0)
+                val can = fitting(why, Sizes.SMALL, left - Sizes.GAP / 2)
                 // From 4x4 up as much of it as there is room for; below only the whole of it.
                 val n = if (why <= can) why else if (tall) can else 0
                 if (n > 0) left -= tall(n)

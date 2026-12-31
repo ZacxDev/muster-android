@@ -200,7 +200,8 @@ class StepUpActivity : FragmentActivity() {
             )
         }
 
-        override fun needsReview(tap: Tap) = tap.context != null
+        // Every answer from inside the app: the prompt is not sure to show the question whole, with a reason or without.
+        override fun needsReview(tap: Tap) = tap.inApp && tap.request.action == ActionId.ASK_ANSWER
 
         override fun review(attempt: Long, tap: Tap) = showReview(attempt, tap)
 
@@ -388,9 +389,9 @@ class StepUpActivity : FragmentActivity() {
         try {
             require(tap.title.isNotBlank()) { "no question to show" }
             review = StepUpReview(
-                this, listOf(tap.title, tap.context.orEmpty()), tap.request.answer.orEmpty(),
+                this, listOfNotNull(tap.title, tap.context), tap.request.answer.orEmpty(),
                 onGo = { flow.reviewed(attempt) }, onCancel = { flow.userCancelled(attempt) },
-            ).also { it.show() }
+            ).also { review = it; it.show() }
         } catch (e: Exception) {
             flow.failed(attempt, "review-not-shown", StepUpFlow.REVIEW_NOT_SHOWN)
         }
@@ -441,7 +442,7 @@ class StepUpActivity : FragmentActivity() {
         val path: String?,
         val request: AskRequest,
         val inApp: Boolean = false,
-        /** Why the agent asks; present: it and [title], the question, must be shown in full before the prompt. */
+        /** Why the agent asks, shown in full with [title], the question, before the prompt. */
         val context: String? = null,
     ) {
         /** For Logcat: the server, the notification and the action. Never the answer text. */
@@ -577,9 +578,9 @@ class StepUpActivity : FragmentActivity() {
          * which prompts before anything is sent. [key] names the tap to
          * [StepUpHost.inAppStep]. What is sent is part of the intent's DATA
          * (hashed), so a button drawn for one answer can never share a
-         * PendingIntent with a later one for another. [reason], why the agent
-         * asks: when there is one, it and [title] (the whole question) are shown in
-         * full, on this activity's own panel, before the prompt.
+         * PendingIntent with a later one for another. For an answer, [title] is the
+         * whole question: it, [reason] (why the agent asks, if it says) and the
+         * answer are shown in full on this activity's own panel before the prompt.
          */
         fun inAppIntent(
             context: Context,

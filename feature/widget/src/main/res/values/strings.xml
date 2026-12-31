@@ -28,10 +28,10 @@
 
     <!-- Nothing waiting: only when the server said so just now. -->
     <string name="widget_clear">Nothing needs you</string>
-    <string name="widget_was_clear">Nothing needed you at %1$s</string>
+    <string name="widget_was_clear">Nothing needed you on %1$s</string>
     <!-- The same on one or two short lines. -->
     <string name="widget_clear_short">All clear</string>
-    <string name="widget_was_clear_short">All clear at %1$s</string>
+    <string name="widget_was_clear_short">All clear on %1$s</string>
     <string name="widget_unknown">Can\'t tell if anything needs you</string>
     <string name="widget_see_them">Open muster to see them.</string>
 
@@ -56,6 +56,8 @@
     <!-- When it was read. -->
     <string name="widget_updated">Updated %1$s</string>
     <string name="widget_updating">Updating…</string>
+    <string name="widget_soon_since">Updates in a minute · %1$s</string>
+    <string name="widget_soon_short">In a minute · %1$s</string>
     <string name="widget_updating_since">Updating… · %1$s</string>
     <string name="widget_unreachable_since">Can\'t reach muster · %1$s</string>
     <string name="widget_unreachable_since_short">No answer · %1$s</string>

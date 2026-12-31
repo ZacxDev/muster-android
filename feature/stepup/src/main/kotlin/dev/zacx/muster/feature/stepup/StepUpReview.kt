@@ -1,14 +1,18 @@
 package dev.zacx.muster.feature.stepup
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.res.Configuration
 import android.graphics.Typeface
+import android.os.Build
 import android.view.ContextThemeWrapper
+import android.view.MotionEvent
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 
 /**
  * The whole of what is about to be answered: each of [texts] in full (the
@@ -56,8 +60,24 @@ internal class StepUpReview(
             .setOnCancelListener { if (!answered) { answered = true; onCancel() } }
             .create()
 
+    /**
+     * 🔴 What is on this panel must be what the person sees. Android 12 and later
+     * take other apps' windows away from over it; before that, a tap that comes
+     * while anything lies over the panel does not count, and says why.
+     */
+    @SuppressLint("ClickableViewAccessibility") // it refuses touches and performs none
+    private fun guard() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) dialog.window?.setHideOverlayWindows(true)
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnTouchListener { v, e ->
+            val covered = e.flags and (MotionEvent.FLAG_WINDOW_IS_OBSCURED or MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED) != 0
+            if (covered && e.actionMasked == MotionEvent.ACTION_UP) Toast.makeText(v.context, R.string.stepup_review_covered, Toast.LENGTH_LONG).show()
+            covered
+        }
+    }
+
     fun show() {
         dialog.show()
+        guard()
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = false
         scroll.viewTreeObserver.addOnGlobalLayoutListener { check() }
         scroll.setOnScrollChangeListener { _, _, _, _, _ -> check() }

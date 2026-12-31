@@ -215,10 +215,13 @@ private fun Message(s: Scene) {
 
 // --- small sizes ------------------------------------------------------------------
 
+/** The smallest letter of a time, sp. Only the largest text settings come near it, where it is still drawn at about twice that. */
+private const val SMALLEST = 4f
+
 /** One line, or two very small ones: what there is, and when that was. */
 @Composable
 private fun Line(s: Scene) {
-    val at = s.words.clock(s.v.readAt, s.v.now)
+    val at = s.words.stamp(s.v.readAt, s.v.now)
     val spoken = s.words.headline(s.v) + ". " + s.words.ageSpoken(s.v)
     val tap = s.act.open(s.needsYou)
     if (s.plan.level == 0) {
@@ -242,11 +245,11 @@ private fun Line(s: Scene) {
     val all = listOfNotNull(
         s.v.serverShort?.let { name -> short?.let { s.words.text(R.string.widget_join, it, name) } },
         short, s.words.text(R.string.widget_join, s.words.number(s.words.count(s.v)), at),
-        s.words.text(R.string.widget_join, s.words.number(s.words.count(s.v)), at.substringBefore(", ")),
+        s.words.numberAndDay(s.v),
     )
     val one = all.firstOrNull(fits) ?: all.last()
     // The last resort is a smaller letter, not a missing time.
-    val size = if (fits(one)) Sizes.SMALL else (Sizes.SMALL * 0.94f * s.width / s.fit.width(one, Sizes.SMALL, bold = true)).coerceAtLeast(7f)
+    val size = if (fits(one)) Sizes.SMALL else (Sizes.SMALL * 0.94f * s.width / s.fit.width(one, Sizes.SMALL, bold = true)).coerceAtLeast(SMALLEST)
     Column(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
         Words(
             one, s.main,
@@ -303,10 +306,17 @@ private fun Headline(s: Scene, narrow: Boolean, room: Float = s.height, small: B
 @Composable
 private fun Foot(s: Scene, narrow: Boolean = false, beside: String = "", tap: Action? = null, middle: Boolean = true) {
     val name = s.v.server
-    val room = s.column - (if (name == null) 0f else minOf(s.column * 0.4f, s.fit.width(s.v.serverShort.orEmpty(), Sizes.SMALL) + Sizes.GAP))
-    val age = s.words.age(s.v, narrow || name != null && !s.v.unreachable) { s.onOneLine(it, within = room) }
+    // What stands beside it has its share; a time that would be cut takes most of that back.
+    fun room(share: Float) = s.column - (if (name == null) 0f else minOf(s.column * share, s.fit.width(s.v.serverShort.orEmpty(), Sizes.SMALL) + Sizes.GAP))
+    val short = narrow || name != null && !s.v.unreachable
+    val first = s.words.age(s.v, short) { s.onOneLine(it, within = room(0.4f)) }
+    val room = room(if (s.onOneLine(first, within = room(0.4f))) 0.4f else 0.2f)
+    // "Thu 14:32" without "Updated" when the counts then fit beside it.
+    val spare = if (name == null && !s.v.uncertain && beside.isNotEmpty()) s.column - s.fit.width(beside, Sizes.SMALL) - 2 * Sizes.GAP else 0f
+    val age = s.words.age(s.v, short) { s.onOneLine(it, within = spare) }.takeIf { spare > 0 && s.onOneLine(it, within = spare) }
+        ?: s.words.age(s.v, short) { s.onOneLine(it, within = room) }
     // The last resort is a smaller letter, never a time that is cut.
-    val size = if (s.onOneLine(age, within = room)) Sizes.SMALL else (Sizes.SMALL * 0.94f * room / s.fit.width(age, Sizes.SMALL)).coerceAtLeast(7f)
+    val size = if (s.onOneLine(age, within = room)) Sizes.SMALL else (Sizes.SMALL * 0.94f * room / s.fit.width(age, Sizes.SMALL)).coerceAtLeast(SMALLEST)
     val left = s.column - s.fit.width(age, size) - Sizes.GAP
     val start = if (name != null) (if (s.onOneLine(name, within = left)) name else s.v.serverShort.orEmpty()) else beside.takeIf { s.onOneLine(it, within = left - Sizes.GAP) }.orEmpty()
     Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -631,7 +641,7 @@ private fun decisionItems(s: Scene): List<Item> {
         if (i == 0 && tall && d.who.isNotEmpty() && d.line.isNotEmpty()) {
             val w = s.column - SCROLL_BAR - 16
             val lines = s.fit.lines(d.line, Sizes.BODY, w).coerceAtMost(2)
-            fun height(why: Int) = maxOf(Sizes.TOUCH, s.fit.line(Sizes.BODY) * (1 + lines) + s.fit.line(Sizes.SMALL) * why + 12)
+            fun height(why: Int) = maxOf(Sizes.TOUCH, s.fit.line(Sizes.BODY) + s.fit.block(lines, Sizes.BODY) + s.fit.block(why, Sizes.SMALL) + 12)
             // Why it is asked, only when the whole row is then still in view.
             val why = (d.context?.let { s.fit.lines(it, Sizes.SMALL, w).coerceAtMost(2) } ?: 0).let { if (height(it) <= s.plan.list) it else 0 }
             val high = height(why)
@@ -667,7 +677,7 @@ private fun link(s: Scene, label: String, path: String) = Item(rowHeight(s), tru
 }
 
 private fun line(s: Scene, text: String, lines: Int = s.fit.lines(text, Sizes.SMALL, s.column - SCROLL_BAR)) =
-    Item(lines * s.fit.line(Sizes.SMALL) + 4, false) { Words(text, dim, size = Sizes.SMALL, lines = lines) }
+    Item(s.fit.block(lines, Sizes.SMALL) + 4, false) { Words(text, dim, size = Sizes.SMALL, lines = lines) }
 
 private fun heading(s: Scene, title: String) =
     Item(s.fit.line(Sizes.SMALL) + HEADING_GAP, false) { Words(title, dim, GlanceModifier.padding(top = HEADING_GAP.dp), size = Sizes.SMALL, bold = true) }

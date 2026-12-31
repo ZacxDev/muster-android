@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Granted at install, asks for nothing: takes other apps' floating windows
+         away from over what is about to be answered (StepUpReview). -->
+    <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
+
     <application>
         <!-- The invisible step-up activity: an ask button's PendingIntent
              starts it directly (getActivity). Not exported: only this app's

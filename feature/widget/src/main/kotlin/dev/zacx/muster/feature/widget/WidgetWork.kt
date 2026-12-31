@@ -80,9 +80,11 @@ class WidgetReadWorker(context: Context, params: WorkerParameters) : CoroutineWo
     override suspend fun doWork(): Result {
         val center = WidgetCenter.from(applicationContext) ?: return Result.success()
         val tenant = inputData.getString(WidgetWork.TENANT) ?: return Result.success()
-        // A retry is asked for now: the failed attempt started after the push did.
-        val push = runAttemptCount == 0 && !inputData.getBoolean(WidgetWork.LATER, false)
-        val out = if (push) center.readForPush(tenant, inputData.getLong(WidgetWork.ASKED_AT, 0)) else center.refresh(tenant)
+        // Always by the way of a push, a rerun too: Android may have stopped the
+        // first run while it waited, and only this way ends that job's claim to
+        // answer the pushes that come. A rerun is asked for now, not when the first was.
+        val first = runAttemptCount == 0 && !inputData.getBoolean(WidgetWork.LATER, false)
+        val out = center.readForPush(tenant, if (first) inputData.getLong(WidgetWork.ASKED_AT, 0) else Long.MAX_VALUE)
         return if (out == WidgetCenter.Outcome.FAILED && runAttemptCount + 1 < WidgetWork.MAX_ATTEMPTS) Result.retry() else Result.success()
     }
 }

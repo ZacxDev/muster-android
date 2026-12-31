@@ -30,6 +30,8 @@ data class WidgetView(
     val old: Boolean = false,
     /** A read somebody asked for is under way. */
     val refreshing: Boolean = false,
+    /** A read somebody asked for has to wait a little: muster wants a pause. */
+    val soon: Boolean = false,
     /** muster advertises signed answers, and this phone has a key to sign with. */
     val canAnswer: Boolean = false,
     /** The same for a message to the chief, and there is a chief. */

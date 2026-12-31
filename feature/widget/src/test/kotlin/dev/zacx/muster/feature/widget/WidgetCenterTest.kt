@@ -3,6 +3,8 @@ package dev.zacx.muster.feature.widget
 import android.content.Context
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
+import androidx.work.Data
+import androidx.work.testing.TestListenableWorkerBuilder
 import dev.zacx.muster.core.auth.Aead
 import dev.zacx.muster.core.auth.DeviceRecord
 import dev.zacx.muster.core.auth.TenantRepository
@@ -15,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
@@ -39,9 +42,14 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
+/** An application whose widget centre the test makes. */
+class CenterApp : android.app.Application(), WidgetHost {
+    override lateinit var widgets: WidgetCenter
+}
+
 /** When the widget reads, what it keeps and when that goes, against a real HTTP server. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = PlainApp::class)
+@Config(sdk = [34], application = CenterApp::class)
 class WidgetCenterTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val dir = File(context.noBackupFilesDir, "widget-test")
@@ -59,6 +67,7 @@ class WidgetCenterTest {
     private val drawn = CopyOnWriteArrayList<List<Int>>()
     private val jobs = CopyOnWriteArrayList<Long>()
     private val later = CopyOnWriteArrayList<Long>()
+    @Volatile private var hold: CompletableDeferred<Unit>? = null
     private val paused = CopyOnWriteArrayList<Long>()
     private val redrawIn = CopyOnWriteArrayList<Long>()
     @Volatile private var sealFails = false
@@ -97,13 +106,14 @@ class WidgetCenterTest {
         center = WidgetCenter(
             context, tenants, store, WidgetBindings(context), ::DeviceApi,
             readConfig = { config(it) }, onRevoked = { revoked += it }, advertise = { advertised += it }, open = { _, _ -> Intent() },
-            scope = scope, redraw = { drawn += it }, clock = now::get, ticks = ticks::incrementAndGet, pauseFor = { paused += it; ticks.addAndGet(it) }, boot = { 4 },
+            scope = scope, redraw = { drawn += it }, clock = now::get, ticks = ticks::incrementAndGet, pauseFor = { paused += it; hold?.await(); ticks.addAndGet(it) }, boot = { 4 },
             work = object : WidgetWork(context) {
                 override fun readSoon(tenant: String, askedAt: Long) { asked += tenant; jobs += askedAt }
                 override fun readLater(tenant: String, inMs: Long) { later += inMs }
                 override fun redrawWhenOld(inMs: Long) { redrawIn += inMs }
             },
         )
+        (context as CenterApp).widgets = center
     }
 
     @After
@@ -199,6 +209,61 @@ class WidgetCenterTest {
         assertEquals(3, seen.size)
         assertEquals(WidgetCenter.Outcome.COVERED, center.readForPush("t1", jobs[2]))
         assertEquals(3, seen.size)
+    }
+
+    /**
+     * 🔴 Android stops a job in the middle of its ten seconds, and runs it again
+     * later. From then on a push must get a job of its own again, or the last
+     * change is not read until the 15 minute job.
+     */
+    @Test
+    fun aJobStoppedInItsWaitDoesNotSwallowThePushesAfterIt() = runBlocking {
+        placed()
+        val all = tenants.read()
+        center.refresh("t1")
+        center.onPush("t1", all)
+        assertEquals(1, jobs.size)
+        fun worker(attempt: Int) = TestListenableWorkerBuilder<WidgetReadWorker>(
+            context, Data.Builder().putString(WidgetWork.TENANT, "t1").putLong(WidgetWork.ASKED_AT, jobs[0]).build(), runAttemptCount = attempt,
+        ).build()
+        hold = CompletableDeferred()
+        val first = launch(Dispatchers.Default) { worker(0).doWork() }
+        while (paused.isEmpty()) Thread.sleep(5)
+        first.cancelAndJoin()
+        assertEquals("it never got to read", 1, seen.size)
+        hold = null
+        worker(1).doWork()
+        assertEquals("the rerun reads", 2, seen.size)
+        center.onPush("t1", all)
+        assertEquals("and the next push has its job", 2, jobs.size)
+    }
+
+    /** The refresh button while muster wants a pause: it says that it will come, and when it came it says so no more. */
+    @Test
+    fun refreshDuringAPauseSaysThatItWillCome() = runBlocking {
+        placed()
+        center.refresh("t1")
+        answer = { MockResponse.Builder().code(429).addHeader("Retry-After", "45").build() }
+        center.refresh("t1")
+        assertFalse("nobody asked", center.view(1).soon)
+        center.refreshAsked(1)
+        val v = center.view(1)
+        assertTrue(v.soon && !v.refreshing)
+        assertTrue(WidgetWords(context).age(v).startsWith("Updates in a minute · "))
+        answer = { fresh() }
+        ticks.addAndGet(46_000)
+        center.refresh("t1")
+        assertFalse(center.view(1).soon)
+    }
+
+    /** A task that arrived leaves no draft behind, even when its screen was closed before it was heard of. */
+    @Test
+    fun aSentTaskIsNoDraftAnyMore() = runBlocking {
+        center.drafts["t1"] = "Tidy the docs"
+        center.onStep("t1", "chief:x", StepUpStep.Ended(AskOutcome.Failed("Not sent: x")))
+        assertEquals("Tidy the docs", center.drafts["t1"])
+        center.onStep("t1", "chief:x", StepUpStep.Ended(AskOutcome.Done))
+        assertNull(center.drafts["t1"])
     }
 
     /** Opening the app, the refresh button and an action do not wait for the ten seconds. */

@@ -98,6 +98,9 @@ class WidgetCenter(
     private val changes = MutableStateFlow(0L)
     private val asked = MutableStateFlow<Set<String>>(emptySet())
 
+    /** Somebody asked for a read that has to wait ([Outcome.LATER]) and has not come yet. */
+    private val soon = MutableStateFlow<Set<String>>(emptySet())
+
     enum class Outcome { NOT_PLACED, UNPAIRED, COVERED, FRESH, UNCHANGED, REVOKED, TOO_OLD, FAILED,
 
         /** Not now: muster asked for a pause, or a minute's share of reads is used up. A job reads when it is over. */
@@ -112,11 +115,11 @@ class WidgetCenter(
         return WidgetView.of(
             all, t, t?.let { withNote(it, store.read(it)) }, clock(), refreshing = t != null && t in asked.value,
             sendUnknown = context.getString(R.string.widget_send_unknown), tick = ticks(), boot = boot(),
-        ).copy(sizes = bindings.sizes(appWidgetId))
+        ).copy(sizes = bindings.sizes(appWidgetId), soon = t != null && t in soon.value)
     }
 
     /** [s] with what is known in this process of the last answer, which may not have reached the disk. */
-    private fun withNote(tenant: String, s: WidgetSnapshot?): WidgetSnapshot? = if (notes.containsKey(tenant)) s?.copy(note = notes[tenant]?.note) else s
+    private fun withNote(tenant: String, s: WidgetSnapshot?): WidgetSnapshot? = s?.copy(note = notes.over(tenant, s.note))
 
     /** [view], again whenever something it is made of changed. */
     fun views(appWidgetId: Int): Flow<WidgetView> = changes.map { view(appWidgetId) }.distinctUntilChanged()
@@ -167,6 +170,7 @@ class WidgetCenter(
             lane.startedAt = now
             lane.recent.addLast(now)
             val out = read(tenant)
+            if (out != Outcome.LATER) soon.update { it - tenant }
             if (out == Outcome.LATER) work.readLater(tenant, pause(lane, ticks()))
             Log.i(TAG, "summary read: $out")
             redrawWidgets(tenant)
@@ -217,9 +221,9 @@ class WidgetCenter(
                             body = r.body, etag = r.etag, readAt = now, readTick = ticks(), boot = boot(),
                             skew = p.summary.asOf?.let { now - it.toEpochMilli() } ?: 0,
                             // The outcome of an answer stands until its question is gone from the summary.
-                            note = withNote(tenant, old)?.note?.takeIf { n ->
+                            note = notes.settle(tenant, old?.note) { n ->
                                 n.state == AnswerNote.State.SENDING || p.summary.decisions.any { it.answer?.ask == n.ask }
-                            }.also { if (notes.containsKey(tenant)) notes[tenant] = Held(it) },
+                            },
                         )
                     }
                     Outcome.FRESH
@@ -298,7 +302,8 @@ class WidgetCenter(
         asked.update { it + t }
         try {
             redrawWidgets(t)
-            refresh(t)
+            // Not now: say so, or the button seems to do nothing.
+            if (refresh(t) == Outcome.LATER) soon.update { it + t }
         } finally {
             asked.update { it - t }
             redrawWidgets(t)
@@ -403,7 +408,7 @@ class WidgetCenter(
 
     /** [tenant]'s pairing ended or the server was removed: what was read of it goes, and its widgets say so. */
     suspend fun forget(tenant: String) {
-        notes.remove(tenant)
+        notes.forget(tenant)
         drafts.remove(tenant)
         store.wipe(tenant)
         redrawWidgets()
@@ -419,10 +424,7 @@ class WidgetCenter(
     /** Where each message to a chief is, by the key the New task screen gave it. In this process only. */
     val messages: StateFlow<Map<String, StepUpStep>> = _messages.asStateFlow()
 
-    /** What became of the last answer, by server: said even when it cannot be written down. */
-    private class Held(val note: AnswerNote?)
-
-    private val notes = ConcurrentHashMap<String, Held>()
+    private val notes = AnswerNotes()
 
     /** What was typed as a new task and not sent, by server. In this process only: never on disk. */
     val drafts = ConcurrentHashMap<String, String>()
@@ -435,13 +437,15 @@ class WidgetCenter(
     fun onStep(tenant: String, key: String, step: StepUpStep) {
         val ask = AnswerKey.askOf(key)
         if (ask == null) {
+            // Here and not only on the screen: it may be gone by the time the message has arrived.
+            if (step is StepUpStep.Ended && step.outcome == AskOutcome.Done) drafts.remove(tenant)
             _messages.update { it + (key to step) }
         } else {
-            notes[tenant] = Held(noteOf(ask, step))
+            notes[tenant] = noteOf(ask, step)
         }
         scope.launch {
             if (ask != null) {
-                contained("note") { store.update(tenant) { it?.copy(note = notes[tenant]?.note) } }
+                contained("note") { store.update(tenant) { withNote(tenant, it) } }
                 contained("redraw") { redrawWidgets(tenant) }
             }
             val settled = step is StepUpStep.Ended && step.outcome !is AskOutcome.Failed

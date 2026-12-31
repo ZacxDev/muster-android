@@ -126,7 +126,11 @@ object PhoneSummaryParser {
         // 🔴 A question this app had to cut, or a reason it had to cut or could
         // not read, is not all there is to know: no buttons under it.
         val all = raw.isNotEmpty() && line == raw && (given == null || (reason != null && context.orEmpty() == reason))
-        val answer = if (all) answer(o["answer"]) else null
+        // 🔴 And none under words that may not read as they are: what cannot be
+        // seen, or turns the order of the letters round, can make one question
+        // or answer look like another. (An emoji joined of several is one of
+        // those too; it is then opened, which is no loss.)
+        val answer = if (all && readsAsItIs(raw) && readsAsItIs(context.orEmpty())) answer(o["answer"])?.takeIf { it.options.all(::readsAsItIs) } else null
         return PhoneSummary.Decision(id, who, line, time(o["since"]), path(o["path"]), answer, context)
     }
 
@@ -139,6 +143,19 @@ object PhoneSummaryParser {
         if (options.isEmpty() || options.size != raw.size || options.size > MAX_OPTIONS || options.toSet().size != options.size) return null
         return PhoneSummary.Answer(ask, options)
     }
+
+    /** Nothing in [s] is invisible, changes the direction of writing, or has no meaning here. */
+    internal fun readsAsItIs(s: String): Boolean = s.codePoints().allMatch { c ->
+        when (Character.getType(c).toByte()) {
+            Character.CONTROL, Character.FORMAT, Character.PRIVATE_USE, Character.SURROGATE, Character.UNASSIGNED,
+            Character.LINE_SEPARATOR, Character.PARAGRAPH_SEPARATOR,
+            -> false
+            else -> c !in BLANK && c !in 0xFE00..0xFE0F && c !in 0xE0100..0xE01EF
+        }
+    }
+
+    /** Letters and marks that draw nothing: the grapheme joiner, the Hangul and Khmer fillers, the empty Braille cell. */
+    private val BLANK = setOf(0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x180B, 0x180C, 0x180D, 0x180F, 0x2800, 0x3164, 0xFFA0)
 
     private fun agent(e: JsonElement): PhoneSummary.Agent? {
         val o = e as? JsonObject ?: return null

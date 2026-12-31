@@ -12,7 +12,8 @@ One widget. It answers a bigger question each time it is made bigger.
 | 4×4 and taller | Also why the agent asks, and the next question in its own words |
 | Wide (tablet, unfolded) | The same in two columns: what needs you and what is done, and what goes on |
 
-**Every size, in every state, says when it was last updated**, and with several
+**Every size, in every state, says when it was last updated, with the weekday**
+(a widget whose app was stopped is never drawn again to add it), and with several
 servers whose it is. When space is short, or the phone's text is large, other
 things go first. Answer buttons are drawn only under a question that is there to
 read in full, and only all of its options together. One button stands out at most.
@@ -55,7 +56,8 @@ A server allows a phone 60 requests a minute, signed answers included, so reads
 keep out of their way: pushes cause one read in ten seconds at most (a phone that
 was offline can get a hundred at once; the last one is always followed by a read),
 all reads together at most 20 in a minute, and none before the time that a 429
-gives. What a person asks for is read at once.
+gives. What a person asks for is read at once, or the widget says that it will
+be in a minute.
 
 At most one read per server is under way at a time, and an unchanged summary
 costs an empty answer (`If-None-Match`). Running times count in the launcher by
@@ -84,14 +86,17 @@ A tap opens a screen of the app, or refreshes. Nothing else: Android may run a
 widget's background callbacks on a locked phone, so none of them changes
 anything.
 
+- **No buttons under words that may not read as they are**: a question, a reason
+  or an answer with invisible or direction-changing characters is opened instead.
 - **"Open to answer"** opens the question in muster. It is the usual way: what an
   agent said last is a chat, which the phone never gets, so a question that shows
   it has no buttons here.
 - **An answer** opens the same confirmation as a notification's button
-  (`StepUpActivity`): unlock, fingerprint, then the signed answer. When the
-  agent gave a reason, the whole question, the whole reason and the chosen answer
-  are shown first on the app's own panel, and going on is possible only once
-  their end was on the screen. The system's prompt cannot be trusted with them:
+  (`StepUpActivity`): unlock, fingerprint, then the signed answer. First the app
+  shows the whole question, the agent's whole reason if it gave one, and the
+  chosen answer on a panel of its own, and going on is possible only once their
+  end was on the screen. No other app can draw over that panel: Android 12 and
+  later take its windows away, and on Android 11 a tap through one is refused. The system's prompt cannot be trusted with them:
   Android 12 draws its description on one line. The widget
   shows "Sending…" and then the outcome, or the next question.
 - **New task** opens a small screen to type in (or to speak, with the keyboard's

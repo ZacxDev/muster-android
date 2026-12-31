@@ -111,6 +111,33 @@ class PhoneSummaryTest {
         }
     }
 
+    /**
+     * 🔴 The phone's own check, whatever the server lets through: no buttons
+     * under a question, a reason or an option with something in it that cannot
+     * be seen or that turns the letters round. The text itself is still shown.
+     */
+    @Test
+    fun hiddenCharactersTakeTheButtonsAway() {
+        val hidden = listOf(0x202E, 0x202D, 0x2066, 0x2069, 0x200F, 0x061C, 0x200B, 0x200D, 0x2060, 0xFEFF, 0x00AD, 0x034F, 0x3164, 0x2800, 0xFE0F, 0xE0041, 0xE000, 0x2028, 0x7F)
+        for (c in hidden) {
+            val x = String(Character.toChars(c))
+            val name = "U+%04X".format(c)
+            for (bad in listOf(
+                full.replace("Which header", "Which$x header"),
+                full.replace("With photo", "With$x photo"),
+                full.replace(""""path":"/asks/2164",""", """"path":"/asks/2164","context":"be${x}cause",""") ,
+            )) {
+                val d = ok(bad).decisions.single()
+                assertNull(name, d.answer)
+                assertTrue(name, d.line.isNotEmpty())
+            }
+        }
+        // What people write is not hidden: accents, other scripts, quotes, an emoji.
+        for (good in listOf("Größe ändern?", "Продолжить?", "続けますか。", "هل نستمر؟", "Go on – “now”? \uD83D\uDE00", "a\u00A0b")) {
+            assertEquals(good, 2164L, ok(full.replace("Which header should the new page use?", good)).decisions.single().answer?.ask)
+        }
+    }
+
     @Test
     fun theServersOwnListPagesAreReadAndCheckedLikeEveryPath() {
         assertEquals(PhoneSummary.Links(), ok(full).links)

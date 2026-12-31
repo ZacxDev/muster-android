@@ -2,6 +2,7 @@ package dev.zacx.muster.feature.widget
 
 import android.content.Context
 import android.content.res.Configuration
+import android.text.TextUtils
 import android.text.format.DateFormat
 import dev.zacx.muster.core.model.PhoneSummary
 import java.text.SimpleDateFormat
@@ -21,11 +22,20 @@ internal class WidgetWords(phone: Context) {
     /** The launcher writes a running time with the PHONE's digits: only when those are the words' too. */
     val canRun: Boolean = String.format(phone.resources.configuration.locales[0], "%d", 1234567890L) == String.format(locale, "%d", 1234567890L)
 
+    /**
+     * Days and times are in the PHONE's language, "Do 18:12" on a German one,
+     * unless that is written with other digits or in the other direction than
+     * the words around it: then in the words' own.
+     */
+    private val times: Locale = phone.resources.configuration.locales[0].takeIf {
+        canRun && TextUtils.getLayoutDirectionFromLocale(it) == TextUtils.getLayoutDirectionFromLocale(locale)
+    } ?: locale
+
     private fun s(id: Int, vararg a: Any) = context.getString(id, *a)
 
     fun text(id: Int, vararg a: Any): String = s(id, *a)
 
-    private fun format(at: Long, skeleton: String) = SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, skeleton), locale).format(Date(at))
+    private fun format(at: Long, skeleton: String) = SimpleDateFormat(DateFormat.getBestDateTimePattern(times, skeleton), times).format(Date(at))
 
     fun sameDay(a: Long, b: Long): Boolean {
         val zone = ZoneId.systemDefault()
@@ -37,6 +47,17 @@ internal class WidgetWords(phone: Context) {
         val time = format(at, if (hours) "Hm" else "hm")
         return if (sameDay(at, now)) time else format(at, "MMMd") + ", " + time
     }
+
+    /**
+     * When something was read: "Thu 14:32", or "Jan 4, 14:32" when that is not
+     * today. 🔴 The day is there from the first: a widget whose app was stopped
+     * is never drawn again, so nothing can add it later.
+     */
+    fun stamp(at: Long, now: Long): String =
+        if (sameDay(at, now)) format(at, if (hours) "EEEHm" else "EEEhm") else clock(at, now)
+
+    /** The least that still says which day. */
+    private fun stampShort(at: Long, now: Long): String = if (sameDay(at, now)) stamp(at, now) else format(at, "MMMd")
 
     fun ago(ms: Long): String {
         val min = ms / 60_000
@@ -50,20 +71,24 @@ internal class WidgetWords(phone: Context) {
 
     /** How old what is shown is. [narrow]: two cells wide, where the time itself must not be cut off. */
     fun age(v: WidgetView, narrow: Boolean = false, fits: (String) -> Boolean = { true }): String {
-        val at = clock(v.readAt, v.now)
+        val at = stamp(v.readAt, v.now)
         val ways = when {
             // The time stays: the app may be stopped in the middle of a read.
             v.refreshing -> listOf(s(R.string.widget_updating_since, at), at)
+            v.soon -> listOf(s(R.string.widget_soon_since, at), s(R.string.widget_soon_short, at), at)
             narrow -> listOf(s(R.string.widget_updated, at), at)
             v.unreachable -> listOf(s(R.string.widget_unreachable_since, at), s(R.string.widget_unreachable_since_short, at), at)
             else -> listOf(s(R.string.widget_updated, at), at)
         }
-        // The first that can be read whole; at the last, its day (or its hour) alone.
-        return ways.firstOrNull(fits) ?: at.substringBefore(", ")
+        // The first that can be read whole; of an old one, at the last, its day alone.
+        return ways.firstOrNull(fits) ?: stampShort(v.readAt, v.now)
     }
 
     /** The same, said in full for a screen reader. */
     fun ageSpoken(v: WidgetView): String = age(v.copy(refreshing = false))
+
+    /** The number alone, and when. For the last resort of the one-line size. */
+    fun numberAndDay(v: WidgetView): String = s(R.string.widget_join, number(count(v)), stampShort(v.readAt, v.now))
 
     fun needWord(n: Int?): String = context.resources.getQuantityString(R.plurals.widget_need_you, n ?: 2)
 
@@ -76,7 +101,7 @@ internal class WidgetWords(phone: Context) {
         is WidgetView.Headline.Count -> needSpoken(h.n)
         WidgetView.Headline.Unknown -> if (short) number(null) + " " + needWord(null) else s(R.string.widget_unknown)
         WidgetView.Headline.Clear -> s(if (short) R.string.widget_clear_short else R.string.widget_clear)
-        WidgetView.Headline.WasClear -> s(if (short) R.string.widget_was_clear_short else R.string.widget_was_clear, clock(v.readAt, v.now))
+        WidgetView.Headline.WasClear -> s(if (short) R.string.widget_was_clear_short else R.string.widget_was_clear, stamp(v.readAt, v.now))
     }
 
     /**

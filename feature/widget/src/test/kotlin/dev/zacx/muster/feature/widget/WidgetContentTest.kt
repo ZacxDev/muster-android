@@ -148,7 +148,7 @@ class WidgetContentTest {
         val clear = setOf(base.getString(R.string.widget_clear), base.getString(R.string.widget_clear_short))
         val drew = mutableSetOf<String>()
         for ((name, v) in everyState()) for (size in WidgetPlan.SIZES) {
-            if (nodes(v, size).texts().any { t -> clear.any { it in t } && " at " !in t }) drew += name
+            if (nodes(v, size).texts().any { t -> clear.any { it in t } && " on " !in t }) drew += name
         }
         assertEquals(setOf("clear", "clear-nobody-working", "clear-several-servers"), drew)
     }
@@ -199,9 +199,9 @@ class WidgetContentTest {
         each { where, v, size, n ->
             if (v.state != WidgetView.State.READY) return@each
             val font = where.substringAfterLast(' ').toFloat()
-            val at = words(font).clock(v.readAt, v.now)
+            val at = words(font).stamp(v.readAt, v.now)
             // The day alone will do where an old time has no more room.
-            val said = n.filterIsInstance<EmittableWithText>().filter { at in it.text || (v.old && it.text.endsWith(at.substringBefore(", "))) }
+            val said = n.filterIsInstance<EmittableWithText>().filter { at in it.text || (at.length > 11 && ", " in at && it.text.endsWith(at.substringBefore(", "))) }
             assertTrue("$where: no '$at' in ${n.texts()}", said.isNotEmpty())
             val fit = AndroidTextFit(scaled(font))
             val room = if (WidgetPlan.shapeOf(size) == WidgetPlan.Shape.WIDE) (size.width.value - 24 - 12) / 2 else size.width.value - 24
@@ -214,7 +214,47 @@ class WidgetContentTest {
         assertTrue("$seen", seen > 500)
         // Also while it is being read again: the app may be stopped in the middle of that.
         val busy = everyState().getValue("clear").copy(refreshing = true)
-        for (size in WidgetPlan.SIZES) assertTrue("$size", nodes(busy, size).texts().any { words().clock(busy.readAt, busy.now) in it })
+        for (size in WidgetPlan.SIZES) assertTrue("$size", nodes(busy, size).texts().any { words().stamp(busy.readAt, busy.now) in it })
+    }
+
+    /**
+     * 🔴 The weekday is in the time from the first drawing on, in the phone's
+     * language and its own choice of 12 or 24 hours: nobody can add it to a
+     * widget that is no longer drawn. What is older has its date.
+     */
+    @Test
+    fun theTimeSaysWhichDay() {
+        val zone = java.util.TimeZone.getDefault()
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"))
+        try {
+            fun hours(n: String) = android.provider.Settings.System.putString(base.contentResolver, android.provider.Settings.System.TIME_12_24, n)
+            fun said(name: String, w: Int, h: Int, context: Context = base): String {
+                val size = DpSize(w.dp, h.dp)
+                return (nodes(everyState().getValue(name).copy(sizes = listOf(size)), WidgetPlan.shownIn(size), context = context)
+                    .first { it.tag() == Tags.AGE } as EmittableWithText).text.replace('\u202F', ' ')
+            }
+            fun on(tag: String) = base.createConfigurationContext(Configuration(base.resources.configuration).apply { setLocale(java.util.Locale.forLanguageTag(tag)) })
+            hours("12")
+            assertEquals("Updated Mon 2:32 PM", said("clear", 276, 220))
+            assertEquals("Mon 2:32 PM", said("clear", 130, 102))
+            assertEquals("Mon 2:32 PM", said("clear", 130, 52))
+            assertEquals("Updated Mon 2:32 PM", said("clear", 380, 52))
+            assertEquals("Updated Jan 4, 8:32 AM", said("old", 276, 220))
+            hours("24")
+            assertEquals("Updated Mon 14:32", said("clear", 276, 220))
+            assertTrue(said("clear", 276, 220, on("de-DE")), Regex("Updated Mo\\.?,? 14:32").matches(said("clear", 276, 220, on("de-DE"))))
+            assertEquals("other digits: the words' own language", "Updated Mon 14:32", said("clear", 276, 220, on("ar-EG")).filter { it != '\u202A' && it != '\u202C' && it != '\u200F' })
+            assertTrue(nodes(everyState().getValue("clear-unreachable"), WidgetPlan.CARD).texts().any { it == "Nothing needed you on Mon 14:31" })
+        } finally {
+            java.util.TimeZone.setDefault(zone)
+        }
+    }
+
+    /** The low 4x2 keeps its counts beside the longer time. */
+    @Test
+    fun theCountsStayBesideTheTime() {
+        val n = real("ready", 260, 170)
+        assertTrue("${n.texts()}", "5 working · 3 finished" in n.texts())
     }
 
     @Test
@@ -434,6 +474,26 @@ class WidgetContentTest {
         }
         val q = nodes(everyState().getValue("ready"), WidgetPlan.CARD, context = arabic).first { it.tag() == Tags.QUESTION } as EmittableWithText
         assertEquals("\u202AWhich header should the new page use?\u202C", q.text.trim('\u200F'))
+    }
+
+    /** Several lines of one text are measured together: as so many single lines they come out too tall, and a list too low. */
+    @Test
+    fun aListKnowsWhereItEndsUnderALongReason() {
+        for (font in listOf(1f, 1.3f, 2f)) {
+            val fit = AndroidTextFit(scaled(font))
+            for (sp in listOf(Sizes.SMALL, Sizes.BODY)) {
+                assertEquals(fit.line(sp), fit.block(1, sp))
+                for (n in 2..6) assertTrue("$font $sp $n", fit.block(n, sp) < n * fit.line(sp) && fit.block(n, sp) > fit.block(n - 1, sp))
+            }
+            val size = DpSize(276.dp, 574.dp)
+            val v = everyState().getValue("ready-reason").copy(sizes = listOf(size))
+            val p = WidgetPlan.of(WidgetPlan.TALL, v, fit, WidgetWords(scaled(font)))
+            assertTrue(p.header && p.contextLines > 1 && p.answers.size == 1)
+            // Everything that is drawn, from the top edge to the bottom one.
+            val top = fit.line(Sizes.BODY) + 3 + fit.block(p.questionLines, Sizes.BODY) + 3 + fit.block(p.contextLines, Sizes.SMALL) + 6 + WidgetPlan.button(fit)
+            val under = 1 + 4 + fit.line(Sizes.SMALL) + 6 + WidgetPlan.button(fit)
+            assertEquals("font $font", 574 - 24 - top - 6 - under, p.list, 3f)
+        }
     }
 
     /** No row of a list is cut in half at its lower edge, and none is stretched when all fit. */

@@ -368,14 +368,14 @@ class WidgetScreensTest {
         return out
     }
 
-    /** 🔴 Every picture of something that was read says when, in figures, and whole. */
+    /** 🔴 Every picture of something that was read says when, with its day, and whole. */
     private fun noTime(host: AppWidgetHostView, held: WidgetSnapshot?): List<String> {
         if (held?.body == null) return emptyList()
         var found = false
         walk(host) { v ->
             if (v is TextView && v !is android.widget.Chronometer && v.layout != null) {
                 val cut = v.layout.getEllipsisCount(minOf(v.lineCount, v.maxLines.coerceAtLeast(1)) - 1) > 0
-                if (!cut && Regex("[0-9]{1,2}:[0-9]{2}|[A-Z][a-z]{2} [0-9]{1,2}").containsMatchIn(v.text)) found = true
+                if (!cut && Regex("(Mon|Tue|Wed|Thu|Fri|Sat|Sun) [0-9]{1,2}:[0-9]{2}|(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{1,2}").containsMatchIn(v.text)) found = true
             }
         }
         return if (found) emptyList() else listOf("does not say when it is from")
@@ -387,7 +387,24 @@ class WidgetScreensTest {
      * within the panel's own scrolling, and no way on before its end was seen.
      */
     @Test
-    fun theWholeReasonIsReadableBeforeTheFingerprint() {
+    fun theWholeReasonIsReadableBeforeTheFingerprint() = readThePanel("", mustScroll = false)
+
+    /** The same where it cannot all be on the screen at once, as in half a split screen or on its side: it has to be scrolled. */
+    @Test
+    fun onALowScreenItHasToBeScrolledFirst() {
+        fun sh(c: String) = instrumentation.uiAutomation.executeShellCommand(c).use { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes() }
+        val before = String(sh("wm size")).lines().last { it.contains(":") }.substringAfterLast(":").trim()
+        try {
+            sh("wm size 1080x500")
+            Thread.sleep(3_000)
+            readThePanel("low-", mustScroll = true)
+        } finally {
+            sh("wm size $before")
+            Thread.sleep(2_000)
+        }
+    }
+
+    private fun readThePanel(prefix: String, mustScroll: Boolean) {
         val question = ("muster.example.test · " + "Should every customer move to the new provider now, or only the new ones? ".repeat(2)).take(162)
         val reason = "The old provider stops on Friday and answers slowly already. ".repeat(5).take(279) + "."
         val request = AskRequest(ActionId.ASK_ANSWER, "1", "Move everybody to the new one right now")
@@ -404,8 +421,9 @@ class WidgetScreensTest {
         val end = System.currentTimeMillis() + 20_000
         while (go() == null && System.currentTimeMillis() < end) Thread.sleep(200)
         Thread.sleep(500)
-        fun shoot(name: String) = File(out, "confirm--$name.png").outputStream().use { ui.takeScreenshot().compress(Bitmap.CompressFormat.PNG, 100, it) }
+        fun shoot(name: String) = File(out, "confirm--$prefix$name.png").outputStream().use { ui.takeScreenshot().compress(Bitmap.CompressFormat.PNG, 100, it) }
         shoot("start")
+        if (mustScroll) assertTrue("nothing to go on with before the end", !go()!!.isEnabled)
         val seen = mutableSetOf<String>()
         var turns = 0
         while (true) {
@@ -416,6 +434,7 @@ class WidgetScreensTest {
             Thread.sleep(400)
         }
         shoot("end")
+        if (mustScroll) assertTrue("it had to be scrolled", turns > 0)
         assertTrue("$seen", seen.containsAll(listOf(question, reason, "Your answer: Move everybody to the new one right now")))
         assertTrue("after its end was seen it goes on", go()!!.isEnabled)
         all().first { it.text?.toString()?.equals("Cancel", ignoreCase = true) == true }.performAction(AccessibilityNodeInfo.ACTION_CLICK)

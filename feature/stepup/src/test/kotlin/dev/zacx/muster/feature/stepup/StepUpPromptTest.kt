@@ -101,6 +101,8 @@ class StepUpPromptTest {
         app.asked.clear()
         app.outcomes.clear()
         app.steps.clear()
+        // Android grants it at install; Robolectric has to be told.
+        shadowOf(app).grantPermissions("android.permission.HIDE_OVERLAY_WINDOWS")
     }
 
     @After
@@ -147,10 +149,25 @@ class StepUpPromptTest {
 
     private val inApp = AskRequest(ActionId.ASK_ANSWER, "41", "ship it")
 
+    private fun go(c: ActivityController<StepUpActivity>): android.widget.Button {
+        val r = c.get().review!!
+        r.scroll.measure(exactly(900), exactly(4000))
+        r.scroll.layout(0, 0, 900, 4000)
+        r.scroll.viewTreeObserver.dispatchOnGlobalLayout()
+        return r.dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE)
+    }
+
+    /** Opens an answer from the widget and goes past its panel, to the prompt. */
     private fun openInApp(key: String = "widget-ask:41", r: AskRequest = inApp): ActivityController<StepUpActivity> {
         val i = StepUpActivity.inAppIntent(app, "t1", key, "Which one?", "/asks/41", r)
-        return Robolectric.buildActivity(StepUpActivity::class.java, i).setup().also { await { seams.prompts.isNotEmpty() } }
+        val c = Robolectric.buildActivity(StepUpActivity::class.java, i).setup()
+        ShadowLooper.idleMainLooper()
+        assertEquals("nothing before the panel", emptyList<Any>(), seams.prompts)
+        go(c).performClick()
+        await { seams.prompts.isNotEmpty() }
+        return c
     }
+
 
     /**
      * 🔴 A widget's answer goes through the very same prompt: nothing is sent
@@ -280,12 +297,74 @@ class StepUpPromptTest {
         assertTrue(c.get().isFinishing)
     }
 
-    /** No reason: straight to the prompt, as before. */
+    /** 🔴 With a reason or without: the prompt is not sure to show a question whole, so the panel always does. */
     @Test
-    fun withoutAReasonThereIsNoExtraStep() {
-        val c = openInApp()
+    fun everyAnswerFromInsideTheAppIsShownInFullFirst() {
+        val c = Robolectric.buildActivity(StepUpActivity::class.java, StepUpActivity.inAppIntent(app, "t1", "widget-ask:41", question, null, inApp)).setup()
+        ShadowLooper.idleMainLooper()
+        assertEquals(StepUpFlow.Phase.REVIEWING, c.get().phase)
+        assertEquals(listOf(question, "Your answer: ship it"), texts(c.get().review!!.scroll))
+        assertEquals(emptyList<Any>(), seams.prompts)
+    }
+
+    /** Should Android ever refuse to keep other windows away, nothing is shown that could be covered, and nothing is sent. */
+    @Test
+    @Config(sdk = [34])
+    fun withoutThatGuardNothingIsSent() {
+        shadowOf(app).denyPermissions("android.permission.HIDE_OVERLAY_WINDOWS")
+        val c = openWithReason()
+        ShadowLooper.idleMainLooper()
+        assertEquals(listOf(Triple("t1", "widget-ask:41", StepUpStep.Ended(AskOutcome.Failed(StepUpFlow.REVIEW_NOT_SHOWN)))), app.steps.toList())
+        assertEquals(null, c.get().review?.dialog?.isShowing?.takeIf { it })
+        assertEquals(emptyList<Any>(), seams.prompts)
+    }
+
+    /** What was typed a moment ago needs no such panel, and a notification's button has its question above it. */
+    @Test
+    fun aMessageAndANotificationGoStraightToThePrompt() {
+        val i = StepUpActivity.inAppIntent(app, "t1", "chief:x", "New task", null, AskRequest(ActionId.CHIEF_MESSAGE, "chief", "do it"))
+        val c = Robolectric.buildActivity(StepUpActivity::class.java, i).setup()
+        await { seams.prompts.isNotEmpty() }
         assertEquals(null, c.get().review)
-        assertEquals(1, seams.prompts.size)
+        seams.prompts.clear()
+        assertEquals(null, openPrompt().get().review)
+    }
+
+    /**
+     * 🔴 Another app's window over the panel could say something else than the
+     * panel does. Android 12 is told to take them away; on 11 a tap that comes
+     * through one does not count.
+     */
+    @Test
+    fun nothingCanBeConfirmedUnderAnotherAppsWindow() {
+        val c = openWithReason()
+        ShadowLooper.idleMainLooper()
+        val b = go(c)
+        fun touch(flags: Int) {
+            for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
+                val p = arrayOf(android.view.MotionEvent.PointerProperties().apply { id = 0; toolType = android.view.MotionEvent.TOOL_TYPE_FINGER })
+                val at = arrayOf(android.view.MotionEvent.PointerCoords().apply { x = 1f; y = 1f; pressure = 1f; size = 1f })
+                b.dispatchTouchEvent(android.view.MotionEvent.obtain(0, 10, action, 1, p, at, 0, 0, 1f, 1f, 0, 0, 0, flags))
+            }
+            ShadowLooper.idleMainLooper()
+        }
+        b.measure(exactly(200), exactly(100)); b.layout(0, 0, 200, 100)
+        for (flag in listOf(android.view.MotionEvent.FLAG_WINDOW_IS_OBSCURED, android.view.MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED)) {
+            touch(flag)
+            assertEquals(StepUpFlow.Phase.REVIEWING, c.get().phase)
+            assertEquals("Another app is drawing over this. Close it, then tap again.", ShadowToast.getTextOfLatestToast())
+        }
+        assertEquals(emptyList<Any>(), seams.prompts)
+        touch(0)
+        await { seams.prompts.isNotEmpty() }
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            val flags = c.get().review!!.dialog.window!!.attributes.let { a ->
+                android.view.WindowManager.LayoutParams::class.java.getField("privateFlags").getInt(a)
+            }
+            assertTrue("SYSTEM_FLAG_HIDE_NON_SYSTEM_OVERLAY_WINDOWS", flags and 0x00080000 != 0)
+            val asked = app.packageManager.getPackageInfo(app.packageName, android.content.pm.PackageManager.GET_PERMISSIONS).requestedPermissions.orEmpty()
+            assertTrue("without it Android refuses", "android.permission.HIDE_OVERLAY_WINDOWS" in asked)
+        }
     }
 
     /** The prompt for a message to the chief shows the message itself. */
