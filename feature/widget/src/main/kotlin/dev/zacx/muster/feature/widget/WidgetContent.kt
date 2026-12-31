@@ -301,7 +301,7 @@ private fun Headline(s: Scene, narrow: Boolean, room: Float = s.height, small: B
  * the phone has several servers, else [beside] when both can be read whole.
  */
 @Composable
-private fun Foot(s: Scene, narrow: Boolean = false, beside: String = "", tap: Action? = null) {
+private fun Foot(s: Scene, narrow: Boolean = false, beside: String = "", tap: Action? = null, middle: Boolean = true) {
     val name = s.v.server
     val room = s.column - (if (name == null) 0f else minOf(s.column * 0.4f, s.fit.width(s.v.serverShort.orEmpty(), Sizes.SMALL) + Sizes.GAP))
     val age = s.words.age(s.v, narrow || name != null && !s.v.unreachable) { s.onOneLine(it, within = room) }
@@ -310,8 +310,8 @@ private fun Foot(s: Scene, narrow: Boolean = false, beside: String = "", tap: Ac
     val left = s.column - s.fit.width(age, size) - Sizes.GAP
     val start = if (name != null) (if (s.onOneLine(name, within = left)) name else s.v.serverShort.orEmpty()) else beside.takeIf { s.onOneLine(it, within = left - Sizes.GAP) }.orEmpty()
     Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        val alone = start.isEmpty() && !narrow
-        if (start.isNotEmpty() || !narrow) {
+        val alone = start.isEmpty() && !narrow && middle
+        if (start.isNotEmpty() || alone) {
             var m = GlanceModifier.defaultWeight()
             if (name != null) m = m.semantics { testTag = Tags.SERVER; contentDescription = name } else if (start.isNotEmpty()) m = m.onTap(tap)
             Words(start, dim, m, size = Sizes.SMALL)
@@ -370,7 +370,7 @@ private fun Strip(s: Scene) {
         // Large text: a sentence, so that the time still fits under it.
         Column(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
             Headline(s, narrow = false, room = s.height - s.fit.line(Sizes.SMALL), small = true)
-            Foot(s)
+            Foot(s, middle = false)
         }
         return
     }
@@ -639,7 +639,7 @@ private fun decisionItems(s: Scene): List<Item> {
                     Column(GlanceModifier.defaultWeight()) {
                         Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Words(d.who, s.main, GlanceModifier.defaultWeight(), bold = true)
-                            if (waited != null) Words(waited, dim, size = Sizes.SMALL)
+                            if (waited != null) Words(waited, dim, GlanceModifier.padding(start = Sizes.GAP.dp), size = Sizes.SMALL)
                         }
                         Words(d.line, s.main, GlanceModifier.tag(Tags.NEXT), lines = lines)
                         if (why > 0) Words(d.context.orEmpty(), dim, size = Sizes.SMALL, lines = why)
@@ -719,8 +719,9 @@ private fun title(s: Scene, n: Int?, state: AgentState): String = if (n == null)
 
 private fun rowHeight(s: Scene) = maxOf(Sizes.TOUCH, s.fit.line(Sizes.BODY) + 8)
 
+/** Two elements of the row it is in, not a row of its own: Android 11 would not centre that. */
 @Composable
-private fun Dot(@DrawableRes dot: Int) = Row {
+private fun Dot(@DrawableRes dot: Int) {
     Image(ImageProvider(dot), contentDescription = null, modifier = GlanceModifier.size(8.dp))
     Spacer(GlanceModifier.width(8.dp))
 }

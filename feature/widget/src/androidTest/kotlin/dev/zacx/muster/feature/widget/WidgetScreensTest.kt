@@ -129,8 +129,7 @@ class WidgetScreensTest {
         // A launcher that keeps a margin of its own inside its cells.
         "2x2-narrow" to (114 to 204), "4x1-narrow" to (244 to 86), "4x2-narrow" to (244 to 204),
     )
-        // Before Android 12 a widget may be less than its cell by the system's own margin, and these have it off already.
-        .filterKeys { SDK >= 31 || !it.endsWith("narrow") }
+
 
     private val paired = DeviceRecord(
         origin = "https://muster.example.test", token = "mdv_" + "T".repeat(43), deviceId = 7, keyAlias = "k",
@@ -236,7 +235,9 @@ class WidgetScreensTest {
             }
             // Placing it makes the app look for something to read. There is no server yet, so nothing is.
             Thread.sleep(3_000)
-            for ((state, held) in states()) {
+            for (state in states().keys) {
+                // Made anew each time: a note and an age are from now, not from when the run began.
+                val held = states().getValue(state)
                 // At a size where every state looks different.
                 size(scenario, view, sizes.getValue("4x4"))
                 settle(scenario, view)
@@ -269,8 +270,10 @@ class WidgetScreensTest {
                     // The size reached the app, which plans for it and draws again.
                     val told = System.currentTimeMillis() + 5_000
                     while (bindings.sizes(id).none { kotlin.math.abs(it.width.value - dp.first) < 1.5 } && System.currentTimeMillis() < told) Thread.sleep(50)
-                    Thread.sleep(700)
+                    if (bindings.sizes(id).none { kotlin.math.abs(it.width.value - dp.first) < 1.5 }) problems += "$look $state $name: the app was not told the size: ${bindings.sizes(id)}"
+                    Thread.sleep(500)
                     settle(scenario, view)
+                    scenario.onActivity { if (view.paddingLeft != 0) problems += "$look $state $name: the test's own margin is back" }
                     val shot = File(out, "$state--$name.png")
                     photograph(scenario, view, shot)
                     pictures++
@@ -286,15 +289,20 @@ class WidgetScreensTest {
 
     private fun size(scenario: ActivityScenario<HomeScreenActivity>, view: AppWidgetHostView, dp: Pair<Int, Int>) = scenario.onActivity { a ->
         val d = a.resources.displayMetrics.density
-        // The host view puts its own margin back whenever the app is updated, and takes it off the size it is told: the sizes here are without it.
+        // The host view puts its own margin back whenever the app is updated; the sizes here are without it.
         view.setPadding(0, 0, 0, 0)
         view.layoutParams = FrameLayout.LayoutParams((dp.first * d).toInt(), (dp.second * d).toInt()).apply { topMargin = (40 * d).toInt(); leftMargin = (8 * d).toInt() }
-        if (SDK >= 31) {
-            view.updateAppWidgetSize(Bundle(), listOf(SizeF(dp.first + 16f, dp.second + 16f)))
-        } else {
-            @Suppress("DEPRECATION")
-            view.updateAppWidgetSize(Bundle(), dp.first + 16, dp.second + 16, dp.first + 16, dp.second + 16)
-        }
+        // As a launcher does it: the widget's size without any margin, straight into its options.
+        AppWidgetManager.getInstance(a).updateAppWidgetOptions(
+            view.appWidgetId,
+            Bundle().apply {
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, dp.first)
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, dp.first)
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, dp.second)
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, dp.second)
+                if (SDK >= 31) putParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES, arrayListOf(SizeF(dp.first.toFloat(), dp.second.toFloat())))
+            },
+        )
     }
 
     /** Waits until Glance's drawing has arrived and the layout has been quiet for a moment. */

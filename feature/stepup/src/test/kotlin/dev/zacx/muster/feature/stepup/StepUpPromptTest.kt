@@ -243,6 +243,21 @@ class StepUpPromptTest {
 
     private fun exactly(px: Int) = android.view.View.MeasureSpec.makeMeasureSpec(px, android.view.View.MeasureSpec.EXACTLY)
 
+    /** The panel's letters are dark on its light ground, and light on its dark one: what cannot be read was not shown. */
+    @Test
+    fun theReasonCanBeRead() {
+        for ((mode, dark) in listOf("notnight" to true, "night" to false)) {
+            org.robolectric.RuntimeEnvironment.setQualifiers("+$mode")
+            val c = openWithReason()
+            ShadowLooper.idleMainLooper()
+            val v = ArrayList<android.view.View>().also { c.get().review!!.scroll.findViewsWithText(it, reason, android.view.View.FIND_VIEWS_WITH_TEXT) }.single() as android.widget.TextView
+            val light = android.graphics.Color.luminance(android.graphics.Color.rgb(0, 0, 0) or (v.currentTextColor and 0xFFFFFF))
+            assertEquals("$mode: ${Integer.toHexString(v.currentTextColor)}", dark, light < 0.2)
+            assertTrue(mode, android.graphics.Color.alpha(v.currentTextColor) > 0xC0)
+            c.pause().stop().destroy()
+        }
+    }
+
     @Test
     fun turningBackAtTheReasonSendsNothing() {
         val c = openWithReason()
