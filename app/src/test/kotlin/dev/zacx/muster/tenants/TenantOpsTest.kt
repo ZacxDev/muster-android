@@ -85,6 +85,12 @@ class TenantOpsTest {
     /** For each dropNotifications call: was the tenant's record already gone? */
     private val recordGoneAtDrop = mutableListOf<Boolean>()
 
+    /** Each time what the widget read was to be wiped: whose, and whether that server was still paired. */
+    private val ended = mutableListOf<Pair<String, Boolean>>()
+
+    /** How much had been asked of server b by then. */
+    private val askedWhenWiped = mutableListOf<Int>()
+
     @Before
     fun setUp() {
         dir.deleteRecursively()
@@ -126,6 +132,7 @@ class TenantOpsTest {
             unregisterPush = { unregistered += it },
             dropNotifications = { t -> dropped += t.id; recordGoneAtDrop += file.state.value.byId(t.id) == null },
             local = ShellLocalState(ShellSnapshot(dir), { wm }),
+            onEnded = { id -> askedWhenWiped += seenB.size; ended += id to (file.state.value.byId(id)?.device?.paired == true) },
         )
         RefreshSchedule.ensure(wm)
         return ops to repo
@@ -172,6 +179,20 @@ class TenantOpsTest {
         val (ops, _) = setUpTwo()
         ops.remove("t2")
         assertEquals(listOf(true), recordGoneAtDrop)
+    }
+
+    /**
+     * What the widget read goes with the pairing, once it is gone from the
+     * record: a read on its way back then finds no pairing and keeps nothing.
+     */
+    @Test
+    fun whatTheWidgetReadGoesWithThePairing() = runBlocking {
+        val (ops, _) = setUpTwo()
+        ops.unpair("t2")
+        assertEquals("it does not wait for a server that may never answer", listOf(0), askedWhenWiped)
+        assertEquals("which is told all the same", listOf("DELETE /api/device Bearer $tokenB"), seenB.toList())
+        ops.remove("t2")
+        assertEquals(listOf("t2" to false, "t2" to false), ended)
     }
 
     /** A profile still in use at removal is recorded and deleted at the next start, not left forever. */

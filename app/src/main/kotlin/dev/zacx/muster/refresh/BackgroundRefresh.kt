@@ -36,8 +36,12 @@ import java.util.concurrent.TimeUnit
  *    ([WebViewPrewarm]), so an open while the process is still cached is a
  *    warm start, not a cold one. Android decides how long a cached process
  *    lives; nothing here keeps it alive.
- * 3. **Keep each server's branding current** ([branding], LAST, after 1
- *    and 2, so a slow server's branding can never delay a revocation): its
+ * 3. **Keep the home screen widget current** ([widgets]), only while one is
+ *    placed: each server a widget shows is asked for its summary once
+ *    (feature/widget WidgetCenter), to catch a push that was missed. After 1,
+ *    so an ended pairing is never read again.
+ * 4. **Keep each server's branding current** ([branding], LAST, after 1
+ *    to 3, so a slow server's branding can never delay a revocation): its
  *    `/api/instance` name and logo, no read while the last answer's
  *    Cache-Control (or a failure's back-off) holds (TenantBranding). Public
  *    routes, no credential. It runs whatever the outcome, and a failure in
@@ -58,6 +62,7 @@ class BackgroundRefresh(
     private val onNotPaired: suspend () -> Unit,
     private val prewarm: suspend () -> Unit,
     private val branding: suspend () -> Unit = {},
+    private val widgets: suspend () -> Unit = {},
 ) {
     enum class Outcome { CONFIG_READ, NOT_PAIRED, REVOKED, CONFIG_FAILED }
 
@@ -74,6 +79,7 @@ class BackgroundRefresh(
             Outcome.REVOKED -> { onRevoked(); onNotPaired() }
             Outcome.NOT_PAIRED -> onNotPaired()
         }
+        runCatching { widgets() }
         runCatching { branding() }
         return outcome
     }
@@ -122,6 +128,7 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             prewarm = { prewarmAndWait(applicationContext) },
             // Each server's name and logo, last: as fresh as its Cache-Control allows.
             branding = { app.branding.refreshAll(app.tenants.read()) },
+            widgets = { app.widgets.onPeriodicJob() },
         ).run()
         android.util.Log.i("muster", "background refresh: $outcome")
         // Never a retry: the next period is the retry.

@@ -1,9 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="stepup_cancel">Cancel</string>
+    <string name="stepup_review_title">Send this answer?</string>
+    <string name="stepup_review_answer">Your answer: %1$s</string>
+    <string name="stepup_review_go">Continue</string>
+    <string name="stepup_review_covered">Another app is drawing over this. Close it, then tap again.</string>
     <string name="stepup_busy">Finish the open confirmation first</string>
 
-    <!-- No UI of its own: only the system's unlock and BiometricPrompt show. -->
+    <!-- No UI of its own but StepUpReview's panel: otherwise only the system's unlock and BiometricPrompt show. -->
     <style name="Theme.Muster.StepUp" parent="@android:style/Theme.Translucent.NoTitleBar">
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowIsTranslucent">true</item>

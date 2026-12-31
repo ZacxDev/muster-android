@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- 🔴 NEVER rename this class (or move its package): a placed widget is
+             bound to the receiver's name, and an update that renames it leaves
+             every placed widget dead. -->
+        <receiver
+            android:name=".MusterWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/muster_widget" />
+        </receiver>
+
+        <!-- A widget added from the app's settings reports its id here. Only
+             the system, holding this app's own PendingIntent, reaches it. -->
+        <receiver
+            android:name=".WidgetPinnedReceiver"
+            android:exported="false" />
+
+        <!-- Only the system sends these two. -->
+        <receiver
+            android:name=".WidgetClockReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Which server a widget shows. Exported: some launchers start it
+             themselves. It only binds a widget of THIS app to one of this
+             phone's own servers, and only when the person picks it.
+             Translucent: with one server it closes at once, and must not flash. -->
+        <activity
+            android:name=".WidgetConfigActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <!-- Type a task for the chief. Sending goes through the step-up screen. -->
+        <activity
+            android:name=".NewTaskActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Material.NoActionBar"
+            android:windowSoftInputMode="adjustResize|stateVisible" />
+    </application>
+</manifest>

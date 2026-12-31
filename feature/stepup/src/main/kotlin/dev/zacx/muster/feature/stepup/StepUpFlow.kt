@@ -40,6 +40,15 @@ internal class StepUpFlow<T, P>(private val io: Io<T, P>) {
         /** `requestDismissKeyguard`, its callbacks reported with [attempt]. */
         fun requestUnlock(attempt: Long)
 
+        /**
+         * Whether [tap] has more to it than the system's prompt is sure to
+         * show, so that the activity shows all of it first ([review]).
+         */
+        fun needsReview(tap: T): Boolean = false
+
+        /** Shows everything about [tap]; [reviewed] with [attempt] once the user has it all on screen and goes on. */
+        fun review(attempt: Long, tap: T) {}
+
         /** The pairing lookup, the key and `POST /api/device/challenge` for [tap]; reported with [attempt]. */
         fun prepare(attempt: Long, tap: T)
 
@@ -62,6 +71,12 @@ internal class StepUpFlow<T, P>(private val io: Io<T, P>) {
         /** [outcome] into [tap]'s notification; with [ifShowing], only when that notification is still showing. */
         fun showOutcome(tap: T, outcome: AskOutcome, ifShowing: Boolean)
 
+        /** [tap]'s prompt succeeded and it is on its way: only a tap that did not come from a notification shows it. */
+        fun sending(tap: T) {}
+
+        /** The user cancelled [tap]'s prompt; a notification is left as it was, anything else may go back to how it was. */
+        fun cancelled(tap: T) {}
+
         /** The "finish the open confirmation first" toast. */
         fun busy()
         fun finish()
@@ -75,6 +90,9 @@ internal class StepUpFlow<T, P>(private val io: Io<T, P>) {
 
         /** The keyguard dismiss was requested; waiting for its callback or an unlocked resume. */
         UNLOCKING,
+
+        /** The activity shows all of the question itself; nothing was asked of muster yet. */
+        REVIEWING,
 
         /** The pairing lookup and the challenge are in flight. */
         PREPARING,
@@ -101,7 +119,7 @@ internal class StepUpFlow<T, P>(private val io: Io<T, P>) {
                 io.busy()
                 return false
             }
-            Phase.UNLOCKING, Phase.READY -> {
+            Phase.UNLOCKING, Phase.REVIEWING, Phase.READY -> {
                 io.log("attempt $attempt replaced by a new tap ($phase)")
                 tap?.let { io.showOutcome(it, AskOutcome.Failed(REPLACED), ifShowing = true) }
                 io.cancelWork()
@@ -213,11 +231,20 @@ internal class StepUpFlow<T, P>(private val io: Io<T, P>) {
         local(why, message)
     }
 
-    /** The user cancelled the prompt: nothing is sent and the notification is left exactly as it was. */
+    /** The user read it all and goes on: the only way out of [Phase.REVIEWING] towards sending. */
+    fun reviewed(a: Long) {
+        if (!current(a, Phase.REVIEWING, "reviewed")) return
+        prepare()
+    }
+
+    /** The user cancelled the prompt (or the screen before it): nothing is sent and the notification is left exactly as it was. */
     fun userCancelled(a: Long) {
-        if (!current(a, Phase.PROMPTING, "user cancelled")) return
+        if (phase != Phase.REVIEWING && !current(a, Phase.PROMPTING, "user cancelled")) return
+        if (a != attempt) return
         io.log("attempt $attempt ended in $phase: user-cancelled (notification left as it was)")
+        val t = tap
         end()
+        t?.let { io.cancelled(it) }
         io.finish()
     }
 
@@ -227,6 +254,7 @@ internal class StepUpFlow<T, P>(private val io: Io<T, P>) {
         val t = tap ?: return
         val r = ready ?: return
         move(Phase.SENDING)
+        io.sending(t)
         io.send(a, t, r)
     }
 
@@ -254,6 +282,17 @@ internal class StepUpFlow<T, P>(private val io: Io<T, P>) {
     }
 
     private fun beginPrepare() {
+        val t = tap ?: return
+        // Before the challenge, which lasts two minutes: reading takes as long as it takes.
+        if (io.needsReview(t)) {
+            move(Phase.REVIEWING)
+            io.review(attempt, t)
+        } else {
+            prepare()
+        }
+    }
+
+    private fun prepare() {
         val t = tap ?: return
         move(Phase.PREPARING)
         io.arm(attempt, PREPARE_BOUND_MS)
@@ -331,6 +370,7 @@ internal class StepUpFlow<T, P>(private val io: Io<T, P>) {
         const val PREPARE_TIMEOUT = "Not sent: muster took too long to answer. Tap the button again."
         const val INTERRUPTED = "Not sent: the confirmation was interrupted. Tap the button again."
         const val REPLACED = "Not sent: another button was tapped before this one was confirmed. Tap this one again to answer it."
+        const val REVIEW_NOT_SHOWN = "Not sent: the whole question could not be shown. Open it to answer."
         const val PROMPT_NOT_SHOWN = "Not sent: the confirmation could not be shown. Tap the button again."
         const val SEND_UNKNOWN = "The answer may not have been sent. Open the question to check."
     }

@@ -34,6 +34,8 @@ class TenantOps(
     private val dropNotifications: (TenantRecord) -> Unit,
     private val local: ShellLocalState,
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    /** A tenant's pairing ended here: what the widget read under it goes. */
+    private val onEnded: suspend (id: String) -> Unit = {},
 ) {
     /** Adds the server at [origin] (normalised by OriginPolicy), unpaired and current. */
     suspend fun add(origin: String): TenantRepository.AddResult = repo.add(origin, multiProfile())
@@ -71,6 +73,7 @@ class TenantOps(
      */
     suspend fun remove(id: String): TenantRecord? {
         val t = repo.remove(id) ?: return null
+        runCatching { onEnded(id) }
         val token = t.device.token
         if (token != null) withContext(io) { runCatching { api(t.origin).unpair(token) } }
         runCatching { unregisterPush(t.pushInstance) }
@@ -96,14 +99,19 @@ class TenantOps(
         if (done.isNotEmpty()) repo.update { it.copy(profilesToDelete = it.profilesToDelete - done) }
     }
 
-    /** Unpairs tenant [id] and keeps it as a server to sign in to and pair again. */
+    /**
+     * Unpairs tenant [id] and keeps it as a server to sign in to and pair
+     * again. On the phone first: a server that is slow to answer, or does not,
+     * must not keep names and questions on the home screen meanwhile.
+     */
     suspend fun unpair(id: String) {
         val t = repo.read().byId(id) ?: return
         val token = t.device.token
+        repo.updateDevice(id) { it.unpaired() }
+        runCatching { onEnded(id) }
         if (token != null) withContext(io) { runCatching { api(t.origin).unpair(token) } }
         runCatching { unregisterPush(t.pushInstance) }
         t.device.keyAlias?.let { a -> withContext(io) { runCatching { deleteKey(a) } } }
-        repo.updateDevice(id) { it.unpaired() }
         local.forget(cancelRefresh = repo.read().all.none { it.device.paired })
     }
 }

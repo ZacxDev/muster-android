@@ -27,9 +27,14 @@ enum class ActionId(val wire: String, val route: String) {
     DRAFT_REJECT("draft_reject", "/api/device/actions/plugins/drafts/{id}/reject"),
     AGENT_SEND("agent_send", "/api/device/actions/agents/{name}/send"),
     CONNECTOR_APPROVE("connector_approve", "/api/device/actions/connectors/requests/{id}/approve"),
-    CONNECTOR_DENY("connector_deny", "/api/device/actions/connectors/requests/{id}/deny");
+    CONNECTOR_DENY("connector_deny", "/api/device/actions/connectors/requests/{id}/deny"),
+    /** A message to the owner's chief. It has no target of its own: [CHIEF_TARGET]. */
+    CHIEF_MESSAGE("chief_message", "/api/device/chief/message");
 
     companion object {
+        /** What a [CHIEF_MESSAGE] challenge and its signed message name as the target. */
+        const val CHIEF_TARGET = "chief"
+
         /** Unknown ids are dropped, never guessed at. */
         fun fromWire(wire: String): ActionId? = entries.firstOrNull { it.wire == wire }
     }

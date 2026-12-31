@@ -59,6 +59,24 @@ interface StepUpHost {
      * let go.
      */
     fun showOutcome(tenant: String, tag: String, title: String, path: String?, outcome: AskOutcome, ifShowing: Boolean)
+
+    /**
+     * A tap that did NOT come from a notification (the home screen widget, the
+     * New task screen: [StepUpActivity.inAppIntent]) reached [step]. [key] is
+     * what the caller named it. Never drawn as a notification.
+     */
+    fun inAppStep(tenant: String, key: String, step: StepUpStep) {}
+}
+
+/** Where a tap from inside the app is ([StepUpHost.inAppStep]). */
+sealed interface StepUpStep {
+    /** The prompt succeeded; the signed action is on its way. */
+    data object Sending : StepUpStep
+
+    /** The user cancelled the prompt: nothing was sent. */
+    data object Cancelled : StepUpStep
+
+    data class Ended(val outcome: AskOutcome) : StepUpStep
 }
 
 /**
@@ -160,6 +178,10 @@ class StepUpActivity : FragmentActivity() {
     private val handler = Handler(Looper.getMainLooper())
     private var work: Job? = null
     private var boundTask: Runnable? = null
+
+    /** All of the question, on this activity's own panel ([StepUpReview]). */
+    internal var review: StepUpReview? = null
+        private set
     private lateinit var host: StepUpHost
 
     private val io = object : StepUpFlow.Io<Tap, Ready> {
@@ -177,6 +199,11 @@ class StepUpActivity : FragmentActivity() {
                 },
             )
         }
+
+        // Every answer from inside the app: the prompt is not sure to show the question whole, with a reason or without.
+        override fun needsReview(tap: Tap) = tap.inApp && tap.request.action == ActionId.ASK_ANSWER
+
+        override fun review(attempt: Long, tap: Tap) = showReview(attempt, tap)
 
         override fun prepare(attempt: Long, tap: Tap) {
             work = lifecycleScope.launch { prepareTap(attempt, tap) }
@@ -213,6 +240,8 @@ class StepUpActivity : FragmentActivity() {
         override fun cancelWork() {
             work?.cancel()
             work = null
+            review?.dismiss()
+            review = null
         }
 
         override fun arm(attempt: Long, ms: Long) {
@@ -227,8 +256,15 @@ class StepUpActivity : FragmentActivity() {
             boundTask = null
         }
 
-        override fun showOutcome(tap: Tap, outcome: AskOutcome, ifShowing: Boolean) =
-            host.showOutcome(tap.tenant, tap.tag, tap.title, tap.path, outcome, ifShowing)
+        override fun showOutcome(tap: Tap, outcome: AskOutcome, ifShowing: Boolean) = report(tap, outcome, ifShowing)
+
+        override fun sending(tap: Tap) {
+            if (tap.inApp) host.inAppStep(tap.tenant, tap.tag, StepUpStep.Sending)
+        }
+
+        override fun cancelled(tap: Tap) {
+            if (tap.inApp) host.inAppStep(tap.tenant, tap.tag, StepUpStep.Cancelled)
+        }
 
         override fun busy() = Toast.makeText(this@StepUpActivity, R.string.stepup_busy, Toast.LENGTH_SHORT).show()
 
@@ -259,7 +295,7 @@ class StepUpActivity : FragmentActivity() {
             // Recreated mid-send: the old instance said nothing (a
             // configuration change hands over), so this is the one outcome.
             Log.i(TAG, "recreated while sending: the result is unknown")
-            host.showOutcome(tap.tenant, tap.tag, tap.title, tap.path, AskOutcome.Failed(StepUpFlow.SEND_UNKNOWN), ifShowing = true)
+            report(tap, AskOutcome.Failed(StepUpFlow.SEND_UNKNOWN), ifShowing = true)
             finish()
             return
         }
@@ -269,6 +305,14 @@ class StepUpActivity : FragmentActivity() {
         Log.i(TAG, "tap: ${tap.describe()}")
         flow.tap(tap)
     }
+
+    /** A tap from inside the app has no notification: its outcome goes back to where it came from, never into one. */
+    private fun report(tap: Tap, outcome: AskOutcome, ifShowing: Boolean) =
+        if (tap.inApp) {
+            host.inAppStep(tap.tenant, tap.tag, StepUpStep.Ended(outcome))
+        } else {
+            host.showOutcome(tap.tenant, tap.tag, tap.title, tap.path, outcome, ifShowing)
+        }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
@@ -288,7 +332,12 @@ class StepUpActivity : FragmentActivity() {
         val tap = Tap.from(intent) ?: return
         if (!::host.isInitialized) return
         Log.i(TAG, "new tap: ${tap.describe()}")
-        if (flow.tap(tap)) setIntent(intent)
+        if (flow.tap(tap)) {
+            setIntent(intent)
+        } else if (tap.inApp) {
+            // Refused as busy: nothing of it was sent, and its screen must not wait for an end that never comes.
+            host.inAppStep(tap.tenant, tap.tag, StepUpStep.Cancelled)
+        }
     }
 
     override fun onResume() {
@@ -331,6 +380,23 @@ class StepUpActivity : FragmentActivity() {
         }
     }
 
+    /**
+     * 🔴 Everything the answer is an answer to, before the system's prompt: the
+     * prompt is Android's to draw, and Android 12 draws its description on ONE
+     * line. If it cannot be shown, nothing is sent.
+     */
+    private fun showReview(attempt: Long, tap: Tap) {
+        try {
+            require(tap.title.isNotBlank()) { "no question to show" }
+            review = StepUpReview(
+                this, listOfNotNull(tap.title, tap.context), tap.request.answer.orEmpty(),
+                onGo = { flow.reviewed(attempt) }, onCancel = { flow.userCancelled(attempt) },
+            ).also { review = it; it.show() }
+        } catch (e: Exception) {
+            flow.failed(attempt, "review-not-shown", StepUpFlow.REVIEW_NOT_SHOWN)
+        }
+    }
+
     private fun showPrompt(attempt: Long, tap: Tap, ready: Ready) {
         val info = promptInfo(tap, ready.prepared, ready.pairing.keyTakesPin, getString(R.string.stepup_cancel))
         val result = object : StepUpSeams.PromptResult {
@@ -364,8 +430,21 @@ class StepUpActivity : FragmentActivity() {
         data class Failed(val why: String, val message: String) : PromptEnd
     }
 
-    /** One button's tap, as the notification's PendingIntent carries it; [tenant] is the server it came from. */
-    internal data class Tap(val tenant: String, val tag: String, val title: String, val path: String?, val request: AskRequest) {
+    /**
+     * One button's tap, as its PendingIntent carries it; [tenant] is the server
+     * it came from. [inApp]: from the widget or a screen of the app, and [tag]
+     * is that caller's key, not a notification's.
+     */
+    internal data class Tap(
+        val tenant: String,
+        val tag: String,
+        val title: String,
+        val path: String?,
+        val request: AskRequest,
+        val inApp: Boolean = false,
+        /** Why the agent asks, shown in full with [title], the question, before the prompt. */
+        val context: String? = null,
+    ) {
         /** For Logcat: the server, the notification and the action. Never the answer text. */
         fun describe() = "tenant=$tenant tag=$tag action=${request.action.wire}"
 
@@ -385,7 +464,10 @@ class StepUpActivity : FragmentActivity() {
                 if ((shownBody == null) != (shownMedia == null)) return null
                 val shown = shownBody?.let { ShownDraft(it, shownMedia!!.toList()) }
                 val request = runCatching { AskRequest(action, target, answer, shown) }.getOrNull() ?: return null
-                return Tap(tenant, tag, i.getStringExtra(EXTRA_TITLE).orEmpty(), i.getStringExtra(EXTRA_PATH), request)
+                return Tap(
+                    tenant, tag, i.getStringExtra(EXTRA_TITLE).orEmpty(), i.getStringExtra(EXTRA_PATH), request, i.getBooleanExtra(EXTRA_IN_APP, false),
+                    i.getStringExtra(EXTRA_CONTEXT),
+                )
             }
         }
     }
@@ -412,6 +494,8 @@ class StepUpActivity : FragmentActivity() {
         internal const val EXTRA_ACTION = "dev.zacx.muster.stepup.ACTION"
         internal const val EXTRA_TARGET = "dev.zacx.muster.stepup.TARGET"
         internal const val EXTRA_ANSWER = "dev.zacx.muster.stepup.ANSWER"
+        internal const val EXTRA_IN_APP = "dev.zacx.muster.stepup.IN_APP"
+        internal const val EXTRA_CONTEXT = "dev.zacx.muster.stepup.CONTEXT"
         internal const val EXTRA_SHOWN_BODY = "dev.zacx.muster.stepup.SHOWN_BODY"
         internal const val EXTRA_SHOWN_MEDIA = "dev.zacx.muster.stepup.SHOWN_MEDIA"
 
@@ -449,6 +533,7 @@ class StepUpActivity : FragmentActivity() {
         fun promptTitle(r: AskRequest, confirms: String? = null): String = when {
             r.action == ActionId.CONNECTOR_APPROVE -> "Approve this connector request?"
             r.action == ActionId.CONNECTOR_DENY -> "Deny this connector request?"
+            r.action == ActionId.CHIEF_MESSAGE -> "Send this to your chief?"
             confirms != null && r.action == ActionId.ASK_DISMISS -> "Dismiss this request?"
             confirms != null -> "Answer \"${r.answer}\" to this request?"
             r.action == ActionId.ASK_DISMISS -> "Dismiss this question?"
@@ -466,7 +551,7 @@ class StepUpActivity : FragmentActivity() {
          * the decision (the notification's title is the prompt's subtitle).
          */
         fun promptDescription(r: AskRequest, confirms: String? = null): String =
-            confirms?.let { cutCard(it) } ?: r.answer ?: when (r.action) {
+            confirms?.let { cutCard(it) } ?: r.answer?.let { if (r.action == ActionId.CHIEF_MESSAGE) cutCard(it, MESSAGE_CUT) else it } ?: when (r.action) {
                 ActionId.CONNECTOR_APPROVE -> "Approve the agent's connector request."
                 ActionId.CONNECTOR_DENY -> "Deny the agent's connector request."
                 else -> "Dismiss without answering."
@@ -478,11 +563,49 @@ class StepUpActivity : FragmentActivity() {
         /** Follows a card's text the prompt cut. */
         const val CARD_CUT = "…\n\nThe rest is on the card in muster: refuse, or open it, if you have not read it."
 
+        /** Follows a message to the chief the prompt cut. */
+        const val MESSAGE_CUT = "…\n\nThe rest is sent as you typed it."
+
         /** [s] cut to at most [MAX_CARD] code points, never inside a surrogate pair, marked when cut. */
-        internal fun cutCard(s: String): String {
+        internal fun cutCard(s: String, marker: String = CARD_CUT): String {
             if (s.codePointCount(0, s.length) <= MAX_CARD) return s
-            return s.substring(0, s.offsetByCodePoints(0, MAX_CARD)) + CARD_CUT
+            return s.substring(0, s.offsetByCodePoints(0, MAX_CARD)) + marker
         }
+
+        /**
+         * The same step-up for a tap from inside the app (a widget's answer
+         * button, the New task screen): an explicit intent for THIS activity,
+         * which prompts before anything is sent. [key] names the tap to
+         * [StepUpHost.inAppStep]. What is sent is part of the intent's DATA
+         * (hashed), so a button drawn for one answer can never share a
+         * PendingIntent with a later one for another. For an answer, [title] is the
+         * whole question: it, [reason] (why the agent asks, if it says) and the
+         * answer are shown in full on this activity's own panel before the prompt.
+         */
+        fun inAppIntent(
+            context: Context,
+            tenant: String,
+            key: String,
+            title: String,
+            path: String?,
+            request: AskRequest,
+            reason: String? = null,
+        ): Intent =
+            Intent(context, StepUpActivity::class.java)
+                .setData(
+                    Uri.Builder().scheme("muster-in-app").opaquePart("$tenant/$key")
+                        .fragment("${request.action.wire}/${request.target}/${request.textSha256.orEmpty()}").build(),
+                )
+                .putExtra(EXTRA_IN_APP, true)
+                .putExtra(EXTRA_TENANT, tenant)
+                .putExtra(EXTRA_TAG, key)
+                .putExtra(EXTRA_TITLE, title)
+                .putExtra(EXTRA_PATH, path)
+                .putExtra(EXTRA_ACTION, request.action.wire)
+                .putExtra(EXTRA_TARGET, request.target)
+                .putExtra(EXTRA_ANSWER, request.answer)
+                .putExtra(EXTRA_CONTEXT, reason)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
 
         /**
          * Button [index] of tenant [tenant]'s notification under [tag]:

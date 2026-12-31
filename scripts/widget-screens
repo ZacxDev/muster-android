@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Photographs the home screen widget at every size in every state, on the ONE
+# emulator adb sees, and fails when anything in it is cut off
+# (feature/widget WidgetScreensTest). CI runs it (.github/workflows/ci.yml).
+#
+#   scripts/widget-screens <test.apk> <output directory> <look>...
+#
+# A look is the phone's own setting for that run: light, dark, large (font size
+# 1.3), largest (2.0) or rtl (written from the right). It changes the emulator's
+# settings and does not put them back: never point it at a real phone.
+set -euo pipefail
+
+if [ $# -lt 3 ]; then
+  sed -n '2,11p' "$0" >&2
+  exit 2
+fi
+apk=$1
+out=$2
+shift 2
+pkg=dev.zacx.muster.feature.widget.test
+runner=dev.zacx.muster.feature.widget.WidgetTestRunner
+
+case $(adb get-serialno) in
+  emulator-*) ;;
+  *) echo "widget-screens: this is not an emulator" >&2; exit 2 ;;
+esac
+
+mkdir -p "$out"
+adb install -r -t "$apk" >/dev/null
+# Room for the tablet size: 720 x 1280 dp.
+adb shell wm size 1080x1920
+adb shell wm density 240
+for s in window_animation_scale transition_animation_scale animator_duration_scale; do
+  adb shell settings put global "$s" 0
+done
+
+# The emulator's own launcher may freeze on a busy runner, and its "isn't
+# responding" box would lie over what is photographed and read here.
+adb shell settings put global hide_error_dialogs 1
+
+failed=0
+for look in "$@"; do
+  night=no font=1.0 locale=en-US
+  case $look in
+    light) ;;
+    dark) night=yes ;;
+    large) font=1.3 ;;
+    largest) font=2.0 ;;
+    rtl) locale=ar ;;
+    *) echo "widget-screens: unknown look $look" >&2; exit 2 ;;
+  esac
+  adb shell cmd uimode night "$night" >/dev/null
+  adb shell settings put system font_scale "$font"
+  # Only Android 13 and later can give one app its own language.
+  if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" -ge 33 ]; then
+    adb shell cmd locale set-app-locales "$pkg" --user 0 --locales "$locale"
+  elif [ "$look" = rtl ]; then
+    echo "widget-screens: rtl needs Android 13 or later" >&2
+    exit 2
+  fi
+  sleep 3
+  log=$out/$look.log
+  # am instrument exits 0 whatever the tests did: its own words decide.
+  adb shell am instrument -w -e look "$look" "$pkg/$runner" | tee "$log"
+  # From the test app's own storage: it is debuggable, and Android 11 shows adb no other app's.
+  adb exec-out run-as "$pkg" tar -c -C files/widget "$look" | tar -x -C "$out" || echo "widget-screens: no pictures of $look"
+  grep -q '^OK (' "$log" || { failed=1; echo "widget-screens: $look FAILED"; }
+done
+adb logcat -d -s MusterWidget GlanceAppWidget AndroidRuntime >"$out/logcat.txt" || true
+exit "$failed"

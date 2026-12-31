@@ -425,9 +425,15 @@ A download (a response served as `Content-Disposition: attachment`) is handed
 to the browser in a Custom Tab with its URL only: no cookie, no credential.
 The browser may ask you to sign in to muster there.
 
+### The home screen widget
+
+One resizable widget: from "does anything need me?" at 2×1 to answering and
+starting work at 4×4. What it can read and show, when it reads, and what a tap
+may do: [docs/widget.md](docs/widget.md).
+
 ### Not in Phase 1
 
-Inline reply and the signed actions other than an ask's (Phase 2), bubbles (Phase 3), widgets and live
+Inline reply and the signed actions other than an ask's (Phase 2), bubbles (Phase 3), live
 status (Phase 4), the in-app updater and the update channel (Phase 5). No
 release has been published.
 
@@ -452,8 +458,9 @@ release has been published.
 | `feature/push` | the push handler (decrypted-only), which server a push is for, the push-host check, registration |
 | `feature/notify` | channels and drawing notifications |
 | `feature/stepup` | the invisible step-up activity: unlock, challenge, BiometricPrompt, the signed ask action |
+| `feature/widget` | the home screen widget (Jetpack Glance), the summary it reads and keeps, the New task screen |
 
-The rest of the design's layout (`core/data`, `bubble`, `widget`, `live`,
+The rest of the design's layout (`core/data`, `bubble`, `live`,
 `update`, `build-logic`) arrives with the phase that needs it.
 
 ### The icons

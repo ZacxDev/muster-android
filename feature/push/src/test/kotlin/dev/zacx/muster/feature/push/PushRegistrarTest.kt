@@ -2,6 +2,7 @@ package dev.zacx.muster.feature.push
 
 import dev.zacx.muster.core.auth.DeviceRecord
 import dev.zacx.muster.core.auth.PushStatus
+import dev.zacx.muster.core.model.PushCapabilities
 import dev.zacx.muster.core.net.DeviceApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
@@ -53,6 +54,75 @@ class PushRegistrarTest {
             "not a url",
         ).forEach { assertTrue(it, PushHostCheck.check(it, hosts) is PushHostCheck.Verdict.Mismatch) }
         assertTrue(PushHostCheck.check("https://push.example.test/upAbC", emptyList()) is PushHostCheck.Verdict.Mismatch)
+    }
+
+    /**
+     * Placing a widget adds `status-v1` to the stored registration, removing
+     * the last one takes it away, and nothing is sent when nothing changed.
+     */
+    @Test
+    fun theSilentSignalIsAskedForOnlyWhileAWidgetIsPlaced() = runTest {
+        var placed = false
+        val store = InMemoryDeviceStore(
+            paired().copy(
+                pushStatus = PushStatus.REGISTERED, pushCapabilities = listOf("draft_media"),
+                pushEndpoint = "https://push.example.test/up1", pushP256dh = "pk", pushAuth = "au",
+            ),
+        )
+        val r = PushRegistrar(store, ::DeviceApi, capabilities = { PushCapabilities.advertised(placed, stateServed = true) }, io = Dispatchers.IO)
+        assertEquals(PushRegistrar.Readvertise.CURRENT, r.readvertise())
+        assertEquals(0, server.requestCount)
+        for ((now, want) in listOf(true to """["draft_media","status-v1"]""", false to """["draft_media"]""")) {
+            placed = now
+            server.enqueue(json(200, "{}"))
+            assertEquals(PushRegistrar.Readvertise.SENT, r.readvertise())
+            assertTrue(want, "\"capabilities\":$want" in server.takeRequest().body!!.utf8())
+            assertEquals(PushRegistrar.Readvertise.CURRENT, r.readvertise())
+        }
+        assertEquals(2, server.requestCount)
+    }
+
+    /**
+     * A widget placed BEFORE its server was updated: the old server never hears
+     * of the silent signal, and the config read that finds the new one asks for it.
+     */
+    @Test
+    fun anUpdatedServerIsAskedForTheSilentSignalByTheReadThatFindsIt() = runTest {
+        val store = InMemoryDeviceStore(
+            paired().copy(
+                pushStatus = PushStatus.REGISTERED, pushCapabilities = listOf("draft_media"), servesState = false,
+                pushEndpoint = "https://push.example.test/up1", pushP256dh = "pk", pushAuth = "au",
+            ),
+        )
+        val r = PushRegistrar(
+            store, ::DeviceApi, capabilities = { PushCapabilities.advertised(widgetPlaced = true, stateServed = store.value.servesState == true) }, io = Dispatchers.IO,
+        )
+        assertEquals(PushRegistrar.Readvertise.CURRENT, r.readvertise())
+        server.enqueue(json(200, """{"push":{"served":true,"vapid_public_key":"vk","hosts":["push.example.test"]},"features":{"push":true,"state":false}}"""))
+        r.refreshConfig()
+        assertEquals("nothing but the read", 1, server.requestCount)
+        server.enqueue(json(200, """{"push":{"served":true,"vapid_public_key":"vk","hosts":["push.example.test"]},"features":{"push":true,"state":true}}"""))
+        server.enqueue(json(200, "{}"))
+        r.refreshConfig()
+        assertEquals(3, server.requestCount)
+        repeat(2) { server.takeRequest() }
+        val put = server.takeRequest()
+        assertEquals("PUT /api/device/push", put.method + " " + put.url.encodedPath)
+        assertTrue(""""capabilities":["draft_media","status-v1"]""" in put.body!!.utf8())
+        assertEquals(listOf("draft_media", "status-v1"), store.value.pushCapabilities)
+    }
+
+    /** What a server serves is kept for the widget, and goes with the pairing. */
+    @Test
+    fun whatTheServerAdvertisesIsRecorded() = runTest {
+        val store = InMemoryDeviceStore(paired())
+        server.enqueue(json(200, """{"features":{"push":false,"actions":true,"state":true,"chief_message":true}}"""))
+        registrar(store).refreshConfig()
+        assertEquals(listOf(true, true, true), store.value.run { listOf(servesState, servesActions, servesChiefMessage) })
+        server.enqueue(json(200, """{"features":{"push":false}}"""))
+        registrar(store).refreshConfig()
+        assertEquals(listOf(false, false, false), store.value.run { listOf(servesState, servesActions, servesChiefMessage) })
+        assertEquals(listOf(null, null, null), store.value.unpaired().run { listOf(servesState, servesActions, servesChiefMessage) })
     }
 
     /** The wrong distributor server: tell the user what to set, and do not register. */

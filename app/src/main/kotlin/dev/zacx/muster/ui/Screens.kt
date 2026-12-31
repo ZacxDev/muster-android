@@ -125,6 +125,10 @@ fun PhoneSettingsScreen(
     onUnpair: () -> Unit,
     onRemoveServer: () -> Unit,
     onClose: () -> Unit,
+    /** null: this launcher takes no widget from an app. */
+    onAddWidget: (() -> Unit)? = null,
+    /** Opens the server's page where a phone is set to numbers only. */
+    onReadableByPhone: (() -> Unit)? = null,
 ) {
     val r by records.collectAsState(initial = DeviceRecord())
     var confirmRemove by remember { mutableStateOf(false) }
@@ -156,6 +160,13 @@ fun PhoneSettingsScreen(
             }
             Line("Notifications", if (notificationsEnabled()) "allowed" else "off")
             OutlinedButton(onClick = onNotificationSettings) { Text("Notification settings") }
+            if (r.paired && onAddWidget != null) {
+                OutlinedButton(onClick = onAddWidget, modifier = Modifier.testTag(TAG_ADD_WIDGET)) { Text("Add home screen widget") }
+                Text("Shows what needs you and what your agents are doing.", style = MaterialTheme.typography.bodySmall)
+            }
+            if (r.paired && onReadableByPhone != null) {
+                OutlinedButton(onClick = onReadableByPhone) { Text("What this phone may read") }
+            }
             if (r.paired) {
                 OutlinedButton(onClick = onRetryPush) { Text("Register push again") }
                 OutlinedButton(onClick = onUnpair) { Text("Unpair this phone") }
@@ -183,6 +194,7 @@ const val TAG_MANAGE = "tenant-manage"
 const val TAG_URL_CONTINUE = "url-continue"
 const val TAG_REMOVE_CONFIRM = "remove-confirm"
 const val TAG_SETTINGS_REMOVE = "settings-remove"
+const val TAG_ADD_WIDGET = "add-widget"
 
 /** The menu row for tenant [id]. */
 fun tagTenant(id: String) = "tenant-$id"

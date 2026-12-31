@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The widget's own colours, for Android 11 (no wallpaper colours). They are
+     resources, not values in code, so the launcher resolves them for ITS light
+     or dark mode, and values-v31 swaps in the wallpaper's palette. -->
+<resources>
+    <color name="widget_background">#FFFBFAFF</color>
+    <color name="widget_text">#FF1B1A22</color>
+    <color name="widget_text_dim">#FF5B5968</color>
+    <color name="widget_accent">#FF5B3FD6</color>
+    <color name="widget_on_accent">#FFFFFFFF</color>
+    <color name="widget_button">#FFE9E5FA</color>
+    <color name="widget_on_button">#FF26204A</color>
+    <color name="widget_error">#FFB3261E</color>
+    <color name="widget_working_dot">#FF1E8E5A</color>
+</resources>

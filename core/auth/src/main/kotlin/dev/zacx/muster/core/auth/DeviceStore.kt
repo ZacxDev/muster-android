@@ -63,6 +63,14 @@ data class DeviceRecord(
     @SerialName("push_endpoint") val pushEndpoint: String? = null,
     @SerialName("push_p256dh") val pushP256dh: String? = null,
     @SerialName("push_auth") val pushAuth: String? = null,
+    /**
+     * What this server advertised in its last `/api/device/config`: the
+     * summary, signed answers, and a signed message to the chief. null until
+     * one was read. The widget offers nothing that is not advertised.
+     */
+    @SerialName("serves_state") val servesState: Boolean? = null,
+    @SerialName("serves_actions") val servesActions: Boolean? = null,
+    @SerialName("serves_chief_message") val servesChiefMessage: Boolean? = null,
 ) {
     val paired: Boolean get() = token != null
 

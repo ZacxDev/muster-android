@@ -73,6 +73,13 @@ data class PayloadV2(
 
         /** muster's registration test push (`{"v":2,"type":"test"}`): show nothing. */
         const val TYPE_TEST = "test"
+
+        /**
+         * The silent signal (`{"v":2,"type":"status"}`), sent only to a phone that
+         * advertised [PushCapabilities.STATUS]: the summary changed, read it
+         * again. It carries nothing and draws NOTHING, ever.
+         */
+        const val TYPE_STATUS = "status"
     }
 }
 
@@ -86,6 +93,9 @@ sealed interface Push {
 
     /** muster's registration probe: nothing to draw. */
     data object Probe : Push
+
+    /** The summary changed ([PayloadV2.TYPE_STATUS]): read it again, draw no notification. */
+    data object Status : Push
 
     /** Not a payload this app acts on. [reason] is for the log, never shown. */
     data class Rejected(val reason: String) : Push
@@ -133,6 +143,8 @@ object PayloadV2Parser {
 
         return when (type) {
             PayloadV2.TYPE_TEST -> Push.Probe
+            // Whatever else it carries (a title, a tag) is ignored: it can never become a notification.
+            PayloadV2.TYPE_STATUS -> Push.Status
             PayloadV2.TYPE_RESOLVED ->
                 tag?.let { Push.Withdraw(it) } ?: Push.Rejected("resolved without a tag")
             else -> {

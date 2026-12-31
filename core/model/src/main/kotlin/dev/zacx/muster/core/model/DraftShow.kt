@@ -51,8 +51,22 @@ object PushCapabilities {
     /** It draws an officer draft's one image and whole text, and signs their hashes ([DraftShow]). */
     const val DRAFT_MEDIA = "draft_media"
 
-    /** What this build advertises, sorted. A change re-registers the push endpoint. */
+    /**
+     * It has a home screen widget placed, and re-reads the summary on the
+     * silent `status` push. Advertised only while a widget is placed.
+     */
+    const val STATUS = "status-v1"
+
+    /** What this build always advertises, sorted. A change re-registers the push endpoint. */
     val ADVERTISED: List<String> = listOf(DRAFT_MEDIA)
+
+    /**
+     * What this phone advertises to a server now: [STATUS] too, while a widget
+     * shows it ([widgetPlaced]) and it serves the summary ([stateServed]). An
+     * older server drops the name without a word, and the phone would go on
+     * believing that it was taken.
+     */
+    fun advertised(widgetPlaced: Boolean, stateServed: Boolean): List<String> = if (widgetPlaced && stateServed) ADVERTISED + STATUS else ADVERTISED
 }
 
 /** Parses payload v2's `draft`. Anything malformed is null: no draft, so no button that needs one. */

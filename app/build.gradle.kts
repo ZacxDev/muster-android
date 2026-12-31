@@ -49,6 +49,7 @@ dependencies {
     implementation(project(":feature:stepup"))
     implementation(project(":feature:push"))
     implementation(project(":feature:notify"))
+    implementation(project(":feature:widget"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

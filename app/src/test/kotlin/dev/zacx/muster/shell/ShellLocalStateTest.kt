@@ -201,8 +201,12 @@ class ShellLocalStateTest {
             saved()
             scheduled()
             val deleted = mutableListOf<String>()
-            val r = MusterApp.newRegistrar(store, ::DeviceApi, { deleted += it }, local, stillPaired = { true })
+            val pairedAtWipe = mutableListOf<Boolean>()
+            val r = MusterApp.newRegistrar(
+                store, ::DeviceApi, { deleted += it }, local, stillPaired = { true }, onEnded = { pairedAtWipe += store.value.paired },
+            )
             assertEquals(PushRegistrar.ConfigResult.Revoked, r.refreshConfig())
+            assertEquals("what the widget read goes too, after the record", listOf(false), pairedAtWipe)
             assertEquals(listOf("muster-stepup-a"), deleted)
             assertFalse(image.exists())
             assertEquals(WorkInfo.State.ENQUEUED, jobState())

@@ -33,6 +33,13 @@ class PairedHostApp : Application(), StepUpHost {
     val asked = mutableListOf<String>()
     val outcomes = mutableListOf<Shown>()
 
+    /** What a tap from the widget or the New task screen was told, in order. */
+    val steps = mutableListOf<Triple<String, String, StepUpStep>>()
+
+    override fun inAppStep(tenant: String, key: String, step: StepUpStep) {
+        steps += Triple(tenant, key, step)
+    }
+
     override suspend fun stepUpPairing(tenant: String): StepUpHost.Pairing? {
         asked += tenant
         return if (tenant == "t1") StepUpHost.Pairing("https://a.example.test", "mdv_" + "T".repeat(43), "muster-stepup-t1", keyTakesPin = false) else null
@@ -93,6 +100,9 @@ class StepUpPromptTest {
         StepUpActivity.seams = seams
         app.asked.clear()
         app.outcomes.clear()
+        app.steps.clear()
+        // Android grants it at install; Robolectric has to be told.
+        shadowOf(app).grantPermissions("android.permission.HIDE_OVERLAY_WINDOWS")
     }
 
     @After
@@ -135,6 +145,245 @@ class StepUpPromptTest {
         assertEquals(listOf(Shown("t1", "attention-ask-41", AskOutcome.Done, false)), app.outcomes)
         assertTrue(c.get().isFinishing)
         assertEquals(listOf("t1"), app.asked)
+    }
+
+    private val inApp = AskRequest(ActionId.ASK_ANSWER, "41", "ship it")
+
+    private fun go(c: ActivityController<StepUpActivity>): android.widget.Button {
+        val r = c.get().review!!
+        r.scroll.measure(exactly(900), exactly(4000))
+        r.scroll.layout(0, 0, 900, 4000)
+        r.scroll.viewTreeObserver.dispatchOnGlobalLayout()
+        return r.dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE)
+    }
+
+    /** Opens an answer from the widget and goes past its panel, to the prompt. */
+    private fun openInApp(key: String = "widget-ask:41", r: AskRequest = inApp): ActivityController<StepUpActivity> {
+        val i = StepUpActivity.inAppIntent(app, "t1", key, "Which one?", "/asks/41", r)
+        val c = Robolectric.buildActivity(StepUpActivity::class.java, i).setup()
+        ShadowLooper.idleMainLooper()
+        assertEquals("nothing before the panel", emptyList<Any>(), seams.prompts)
+        go(c).performClick()
+        await { seams.prompts.isNotEmpty() }
+        return c
+    }
+
+
+    /**
+     * 🔴 A widget's answer goes through the very same prompt: nothing is sent
+     * before it succeeded, and its end is told to the widget, never drawn as a
+     * notification.
+     */
+    @Test
+    fun anAnswerFromTheWidgetPromptsFirstAndReportsBackToTheWidget() {
+        val c = openInApp()
+        assertEquals(emptyList<Any>(), seams.sent)
+        assertEquals(emptyList<Any>(), app.steps)
+        val (sig, result) = seams.prompts.single()
+        result.succeeded(sig)
+        await { app.steps.size == 2 }
+        assertEquals(inApp, seams.sent.single().first)
+        assertEquals(
+            listOf(Triple("t1", "widget-ask:41", StepUpStep.Sending), Triple("t1", "widget-ask:41", StepUpStep.Ended(AskOutcome.Done))),
+            app.steps.toList(),
+        )
+        assertEquals(emptyList<Shown>(), app.outcomes)
+        assertTrue(c.get().isFinishing)
+    }
+
+    @Test
+    fun aCancelledPromptAndARefusedSecondTapAreToldToTheirOwnCaller() {
+        val c = openInApp()
+        c.newIntent(StepUpActivity.inAppIntent(app, "t1", "chief:x", "New task", null, AskRequest(ActionId.CHIEF_MESSAGE, "chief", "do it")))
+        ShadowLooper.idleMainLooper()
+        assertEquals(listOf(Triple("t1", "chief:x", StepUpStep.Cancelled)), app.steps.toList())
+        seams.prompts.single().second.error(BiometricPrompt.ERROR_USER_CANCELED, "Cancelled")
+        ShadowLooper.idleMainLooper()
+        assertEquals(Triple("t1", "widget-ask:41", StepUpStep.Cancelled), app.steps.last())
+        assertEquals(emptyList<Any>(), seams.sent)
+        assertEquals(emptyList<Shown>(), app.outcomes)
+    }
+
+    private val question = "muster.example.test · Which header should the new page use?"
+    private val reason = "The old header hides the search on small screens. ".repeat(5).trim()
+
+    private fun openWithReason(q: String = question): ActivityController<StepUpActivity> =
+        Robolectric.buildActivity(StepUpActivity::class.java, StepUpActivity.inAppIntent(app, "t1", "widget-ask:41", q, null, inApp, reason = reason)).setup()
+
+    private fun texts(v: android.view.View): List<String> = when (v) {
+        is android.widget.TextView -> listOf(v.text.toString())
+        is android.view.ViewGroup -> (0 until v.childCount).flatMap { texts(v.getChildAt(it)) }
+        else -> emptyList()
+    }
+
+    /**
+     * 🔴 A question with a reason: the whole question, the whole reason and the
+     * chosen answer are on the screen before anything is asked of muster, and
+     * going on is possible only once their end was in view.
+     */
+    @Test
+    fun aReasonIsShownInFullBeforeAnythingElseHappens() {
+        val c = openWithReason()
+        ShadowLooper.idleMainLooper()
+        assertEquals(StepUpFlow.Phase.REVIEWING, c.get().phase)
+        assertEquals("not even the pairing was looked up", emptyList<String>(), app.asked)
+        assertEquals(emptyList<Any>(), seams.prompts)
+        val r = c.get().review!!
+        assertEquals(listOf(question, reason, "Your answer: ship it"), texts(r.scroll))
+        for (t in listOf(question, reason)) {
+            val v = ArrayList<android.view.View>().also { r.scroll.findViewsWithText(it, t, android.view.View.FIND_VIEWS_WITH_TEXT) }.single() as android.widget.TextView
+            assertEquals("no line limit", Int.MAX_VALUE, v.maxLines)
+            assertEquals(null, v.ellipsize)
+        }
+        val go = r.dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE)
+        // Laid out too low to show it all: not yet.
+        fun lay(h: Int) {
+            r.scroll.measure(exactly(600), exactly(h))
+            r.scroll.layout(0, 0, 600, h)
+            r.scroll.viewTreeObserver.dispatchOnGlobalLayout()
+        }
+        go.isEnabled = false
+        lay(60)
+        assertFalse(go.isEnabled)
+        r.scroll.scrollTo(0, 100_000)
+        r.scroll.viewTreeObserver.dispatchOnGlobalLayout()
+        assertTrue("its end was reached", go.isEnabled)
+
+        go.performClick()
+        await { seams.prompts.isNotEmpty() }
+        assertEquals(emptyList<Any>(), seams.sent)
+        val (sig, result) = seams.prompts.single()
+        result.succeeded(sig)
+        await { app.steps.size == 2 }
+        assertEquals(inApp, seams.sent.single().first)
+    }
+
+    private fun exactly(px: Int) = android.view.View.MeasureSpec.makeMeasureSpec(px, android.view.View.MeasureSpec.EXACTLY)
+
+    /** The panel's letters are dark on its light ground, and light on its dark one: what cannot be read was not shown. */
+    @Test
+    fun theReasonCanBeRead() {
+        for ((mode, dark) in listOf("notnight" to true, "night" to false)) {
+            org.robolectric.RuntimeEnvironment.setQualifiers("+$mode")
+            val c = openWithReason()
+            ShadowLooper.idleMainLooper()
+            val v = ArrayList<android.view.View>().also { c.get().review!!.scroll.findViewsWithText(it, reason, android.view.View.FIND_VIEWS_WITH_TEXT) }.single() as android.widget.TextView
+            val light = android.graphics.Color.luminance(android.graphics.Color.rgb(0, 0, 0) or (v.currentTextColor and 0xFFFFFF))
+            assertEquals("$mode: ${Integer.toHexString(v.currentTextColor)}", dark, light < 0.2)
+            assertTrue(mode, android.graphics.Color.alpha(v.currentTextColor) > 0xC0)
+            c.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun turningBackAtTheReasonSendsNothing() {
+        val c = openWithReason()
+        ShadowLooper.idleMainLooper()
+        c.get().review!!.dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).performClick()
+        ShadowLooper.idleMainLooper()
+        assertEquals(listOf(Triple("t1", "widget-ask:41", StepUpStep.Cancelled)), app.steps.toList())
+        assertEquals(emptyList<Any>(), seams.prompts)
+        assertTrue(c.get().isFinishing)
+    }
+
+    /** 🔴 A reason with no question to show beside it cannot be shown in full: not sent. */
+    @Test
+    fun aReasonThatCannotBeShownWithItsQuestionIsNotSent() {
+        val c = openWithReason(q = "")
+        ShadowLooper.idleMainLooper()
+        assertEquals(listOf(Triple("t1", "widget-ask:41", StepUpStep.Ended(AskOutcome.Failed(StepUpFlow.REVIEW_NOT_SHOWN)))), app.steps.toList())
+        assertEquals(emptyList<Any>(), seams.prompts)
+        assertEquals(emptyList<Any>(), seams.sent)
+        assertTrue(c.get().isFinishing)
+    }
+
+    /** 🔴 With a reason or without: the prompt is not sure to show a question whole, so the panel always does. */
+    @Test
+    fun everyAnswerFromInsideTheAppIsShownInFullFirst() {
+        val c = Robolectric.buildActivity(StepUpActivity::class.java, StepUpActivity.inAppIntent(app, "t1", "widget-ask:41", question, null, inApp)).setup()
+        ShadowLooper.idleMainLooper()
+        assertEquals(StepUpFlow.Phase.REVIEWING, c.get().phase)
+        assertEquals(listOf(question, "Your answer: ship it"), texts(c.get().review!!.scroll))
+        assertEquals(emptyList<Any>(), seams.prompts)
+    }
+
+    /** Should Android ever refuse to keep other windows away, nothing is shown that could be covered, and nothing is sent. */
+    @Test
+    @Config(sdk = [34])
+    fun withoutThatGuardNothingIsSent() {
+        shadowOf(app).denyPermissions("android.permission.HIDE_OVERLAY_WINDOWS")
+        val c = openWithReason()
+        ShadowLooper.idleMainLooper()
+        assertEquals(listOf(Triple("t1", "widget-ask:41", StepUpStep.Ended(AskOutcome.Failed(StepUpFlow.REVIEW_NOT_SHOWN)))), app.steps.toList())
+        assertEquals(null, c.get().review?.dialog?.isShowing?.takeIf { it })
+        assertEquals(emptyList<Any>(), seams.prompts)
+    }
+
+    /** What was typed a moment ago needs no such panel, and a notification's button has its question above it. */
+    @Test
+    fun aMessageAndANotificationGoStraightToThePrompt() {
+        val i = StepUpActivity.inAppIntent(app, "t1", "chief:x", "New task", null, AskRequest(ActionId.CHIEF_MESSAGE, "chief", "do it"))
+        val c = Robolectric.buildActivity(StepUpActivity::class.java, i).setup()
+        await { seams.prompts.isNotEmpty() }
+        assertEquals(null, c.get().review)
+        seams.prompts.clear()
+        assertEquals(null, openPrompt().get().review)
+    }
+
+    /**
+     * 🔴 Another app's window over the panel could say something else than the
+     * panel does. Android 12 is told to take them away; on 11 a tap that comes
+     * through one does not count.
+     */
+    @Test
+    fun nothingCanBeConfirmedUnderAnotherAppsWindow() {
+        val c = openWithReason()
+        ShadowLooper.idleMainLooper()
+        val b = go(c)
+        fun touch(flags: Int) {
+            for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
+                val p = arrayOf(android.view.MotionEvent.PointerProperties().apply { id = 0; toolType = android.view.MotionEvent.TOOL_TYPE_FINGER })
+                val at = arrayOf(android.view.MotionEvent.PointerCoords().apply { x = 1f; y = 1f; pressure = 1f; size = 1f })
+                b.dispatchTouchEvent(android.view.MotionEvent.obtain(0, 10, action, 1, p, at, 0, 0, 1f, 1f, 0, 0, 0, flags))
+            }
+            ShadowLooper.idleMainLooper()
+        }
+        b.measure(exactly(200), exactly(100)); b.layout(0, 0, 200, 100)
+        for (flag in listOf(android.view.MotionEvent.FLAG_WINDOW_IS_OBSCURED, android.view.MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED)) {
+            touch(flag)
+            assertEquals(StepUpFlow.Phase.REVIEWING, c.get().phase)
+            assertEquals("Another app is drawing over this. Close it, then tap again.", ShadowToast.getTextOfLatestToast())
+        }
+        assertEquals(emptyList<Any>(), seams.prompts)
+        touch(0)
+        await { seams.prompts.isNotEmpty() }
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            val flags = c.get().review!!.dialog.window!!.attributes.let { a ->
+                android.view.WindowManager.LayoutParams::class.java.getField("privateFlags").getInt(a)
+            }
+            assertTrue("SYSTEM_FLAG_HIDE_NON_SYSTEM_OVERLAY_WINDOWS", flags and 0x00080000 != 0)
+            val asked = app.packageManager.getPackageInfo(app.packageName, android.content.pm.PackageManager.GET_PERMISSIONS).requestedPermissions.orEmpty()
+            assertTrue("without it Android refuses", "android.permission.HIDE_OVERLAY_WINDOWS" in asked)
+        }
+    }
+
+    /** The prompt for a message to the chief shows the message itself. */
+    @Test
+    fun theMessagePromptShowsTheMessage() {
+        val r = AskRequest(ActionId.CHIEF_MESSAGE, "chief", "do it")
+        assertEquals("Send this to your chief?", StepUpActivity.promptTitle(r))
+        assertEquals("do it", StepUpActivity.promptDescription(r))
+        val long = StepUpActivity.promptDescription(AskRequest(ActionId.CHIEF_MESSAGE, "chief", "x".repeat(1500)))
+        assertEquals("x".repeat(1000) + StepUpActivity.MESSAGE_CUT, long)
+    }
+
+    /** What is sent is in the intent's data: two answers, or two servers, never share a PendingIntent. */
+    @Test
+    fun noTwoInAppIntentsAreTheSameToAndroid() {
+        fun i(t: String, a: String) = StepUpActivity.inAppIntent(app, t, "widget-ask:41", "q", null, AskRequest(ActionId.ASK_ANSWER, "41", a))
+        val all = listOf(i("t1", "Aa"), i("t1", "BB"), i("t2", "Aa")) // "Aa" and "BB" share a hash code
+        for (a in all.indices) for (b in 0 until a) assertFalse(all[a].filterEquals(all[b]))
+        assertTrue(i("t1", "Aa").filterEquals(i("t1", "Aa")))
     }
 
     /** Two attempts, two keys: the second tap is signed by the second attempt's key, never the first's. */
