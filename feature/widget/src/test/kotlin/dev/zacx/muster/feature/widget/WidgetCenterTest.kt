@@ -56,6 +56,7 @@ class WidgetCenterTest {
     private val advertised = CopyOnWriteArrayList<String>()
     private val revoked = CopyOnWriteArrayList<String>()
     private val asked = CopyOnWriteArrayList<String>()
+    private val drawn = CopyOnWriteArrayList<List<Int>>()
     private val jobs = CopyOnWriteArrayList<Long>()
     private val later = CopyOnWriteArrayList<Long>()
     private val paused = CopyOnWriteArrayList<Long>()
@@ -96,7 +97,7 @@ class WidgetCenterTest {
         center = WidgetCenter(
             context, tenants, store, WidgetBindings(context), ::DeviceApi,
             readConfig = { config(it) }, onRevoked = { revoked += it }, advertise = { advertised += it }, open = { _, _ -> Intent() },
-            scope = scope, redraw = {}, clock = now::get, ticks = ticks::incrementAndGet, pauseFor = { paused += it; ticks.addAndGet(it) }, boot = { 4 },
+            scope = scope, redraw = { drawn += it }, clock = now::get, ticks = ticks::incrementAndGet, pauseFor = { paused += it; ticks.addAndGet(it) }, boot = { 4 },
             work = object : WidgetWork(context) {
                 override fun readSoon(tenant: String, askedAt: Long) { asked += tenant; jobs += askedAt }
                 override fun readLater(tenant: String, inMs: Long) { later += inMs }
@@ -396,6 +397,16 @@ class WidgetCenterTest {
         assertEquals(listOf("t1"), advertised)
         assertTrue("nothing is kept either", files().isEmpty())
         assertEquals("and nothing is read", 0, seen.size)
+    }
+
+    /** After a resize ONE side draws: Glance itself up to Android 12, the app after it. Two at once mix their words up. */
+    @Test
+    @Config(sdk = [30, 31, 34])
+    fun aResizeIsDrawnOnce() = runBlocking {
+        placed()
+        drawn.clear()
+        center.onResized(1)
+        assertEquals(if (android.os.Build.VERSION.SDK_INT > 31) listOf(listOf(1)) else emptyList<List<Int>>(), drawn)
     }
 
     /** The clock was set: the waiting redraw counted by the old one, so it is set again for what is left. */

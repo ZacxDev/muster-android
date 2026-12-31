@@ -273,6 +273,14 @@ class WidgetScreensTest {
                     if (bindings.sizes(id).none { kotlin.math.abs(it.width.value - dp.first) < 1.5 }) problems += "$look $state $name: the app was not told the size: ${bindings.sizes(id)}"
                     Thread.sleep(500)
                     settle(scenario, view)
+                    // Newly installed, the system hears of the app once more and puts its margin back: take it off again.
+                    var margin = 0
+                    scenario.onActivity { margin = view.paddingLeft }
+                    if (margin != 0) {
+                        size(scenario, view, dp)
+                        Thread.sleep(1_000)
+                        settle(scenario, view)
+                    }
                     scenario.onActivity { if (view.paddingLeft != 0) problems += "$look $state $name: the test's own margin is back" }
                     val shot = File(out, "$state--$name.png")
                     photograph(scenario, view, shot)

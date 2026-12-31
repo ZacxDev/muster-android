@@ -123,6 +123,9 @@ internal data class WidgetPlan(
 
         val SIZES = setOf(LINE, SMALL, SQUARE, STRIP, CARD_LOW, CARD, LIST, TALL, WIDE)
 
+        /** Kept free at the bottom of a real size, dp. A list gets it back: it is where the list ends that must be right. */
+        private const val RESERVE = 6f
+
         /** From this height on a widget says more about its questions, not only about more of them. */
         private const val TALL_FROM = 400f
 
@@ -156,7 +159,7 @@ internal data class WidgetPlan(
             if (shown.isEmpty()) return layout
             return DpSize(
                 maxOf(layout.width, shown.minOf { it.width }),
-                maxOf(layout.height, shown.minOf { it.height } - 6.dp),
+                maxOf(layout.height, shown.minOf { it.height } - RESERVE.dp),
             )
         }
 
@@ -166,14 +169,15 @@ internal data class WidgetPlan(
             val w = size.width.value - 2 * Sizes.PAD
             val h = size.height.value - 2 * padding(shape)
             if (view.state != WidgetView.State.READY) return WidgetPlan(shape, size)
+            val reserve = if (size.height > layout.height) RESERVE else 0f
             return when (shape) {
                 Shape.LINE -> WidgetPlan(shape, level = if (2 * fit.line(Sizes.SMALL) <= h) 0 else 1)
                 Shape.SMALL -> WidgetPlan(shape, level = if (h - fit.line(Sizes.SMALL) >= fit.line(Sizes.BODY)) 0 else 1)
                 Shape.STRIP -> strip(shape, h, fit)
                 Shape.SQUARE -> square(shape, w, h, view, fit, words)
                 Shape.CARD -> card(shape, w, h, view, fit, words, tall = false)
-                Shape.LIST -> card(shape, w, h, view, fit, words, tall = size.height.value >= TALL_FROM)
-                Shape.WIDE -> card(shape, (w - Sizes.COLUMN_GAP) / 2, h, view, fit, words, tall = true)
+                Shape.LIST -> card(shape, w, h, view, fit, words, tall = size.height.value >= TALL_FROM).let { it.copy(list = it.list + reserve) }
+                Shape.WIDE -> card(shape, (w - Sizes.COLUMN_GAP) / 2, h, view, fit, words, tall = true).let { it.copy(list = it.list + reserve) }
             }.copy(size = size)
         }
 

@@ -2,6 +2,7 @@ package dev.zacx.muster.feature.widget
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
@@ -129,6 +130,18 @@ class WidgetCenter(
         changes.update { it + 1 }
         val ids = if (tenant == null) bindings.placed() else bindings.widgetsOf(tenant, tenants.read())
         if (ids.isNotEmpty()) redraw(ids)
+    }
+
+    /**
+     * The launcher gave widget [appWidgetId] another size. Up to Android 12
+     * Glance draws it again by itself, and only has to find the new size here:
+     * a second drawing beside that one can get the same layout number, and the
+     * launcher then writes the one's words into the other's places. Later
+     * versions of Android leave it to the app.
+     */
+    suspend fun onResized(appWidgetId: Int) {
+        changes.update { it + 1 }
+        if (Build.VERSION.SDK_INT > Build.VERSION_CODES.S) redraw(listOf(appWidgetId))
     }
 
     // --- reading ----------------------------------------------------------------

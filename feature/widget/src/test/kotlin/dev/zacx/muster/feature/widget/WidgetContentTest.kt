@@ -258,6 +258,23 @@ class WidgetContentTest {
         assertTrue(real("clear", 260, 170).texts().containsAll(listOf("Nothing needs you", "Search speed-up", "Login page")))
     }
 
+    /** On a phone set to numbers only a card says each number once. */
+    @Test
+    fun aCardOfNumbersSaysEachOnce() {
+        val t = real("numbers-only", 276, 220).texts()
+        assertEquals("$t", 1, t.count { "working" in it })
+        assertTrue("$t", "5" in t)
+    }
+
+    /** With very large text the next question gives up its reason rather than be cut in the middle of a line. */
+    @Test
+    fun theNextQuestionFitsTheListItIsIn() {
+        val both = body(decisions = "[${ask()},${OTHER.dropLast(1)},\"context\":\"$REASON\"}]")
+        fun next(font: Float) = DpSize(276.dp, 456.dp).let { nodes(view(snapshot(both)).copy(sizes = listOf(it)), WidgetPlan.shownIn(it), font) }
+        assertTrue(REASON in next(1f).texts())
+        assertTrue(next(2f).any { it.tag() == Tags.NEXT } && REASON !in next(2f).texts())
+    }
+
     /** The launcher's real size decides, not the breakpoint under it. */
     @Test
     fun theSpaceThatIsThereIsUsed() {

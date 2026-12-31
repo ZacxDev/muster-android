@@ -518,7 +518,7 @@ private fun Card(s: Scene) {
         }
         Spacer(GlanceModifier.defaultWeight())
         val more = s.v.unlisted.takeIf { it > 0 && s.v.top != null }
-        Foot(s, beside = if (more != null) s.words.more(more) else s.words.counts(s.v), tap = s.act.open(if (more != null) s.needsYou else s.working))
+        Foot(s, beside = if (more != null) s.words.more(more) else if (s.plan.numbers) "" else s.words.counts(s.v), tap = s.act.open(if (more != null) s.needsYou else s.working))
     }
 }
 
@@ -631,8 +631,10 @@ private fun decisionItems(s: Scene): List<Item> {
         if (i == 0 && tall && d.who.isNotEmpty() && d.line.isNotEmpty()) {
             val w = s.column - SCROLL_BAR - 16
             val lines = s.fit.lines(d.line, Sizes.BODY, w).coerceAtMost(2)
-            val why = d.context?.let { s.fit.lines(it, Sizes.SMALL, w).coerceAtMost(2) } ?: 0
-            val high = maxOf(Sizes.TOUCH, s.fit.line(Sizes.BODY) * (1 + lines) + s.fit.line(Sizes.SMALL) * why + 12)
+            fun height(why: Int) = maxOf(Sizes.TOUCH, s.fit.line(Sizes.BODY) * (1 + lines) + s.fit.line(Sizes.SMALL) * why + 12)
+            // Why it is asked, only when the whole row is then still in view.
+            val why = (d.context?.let { s.fit.lines(it, Sizes.SMALL, w).coerceAtMost(2) } ?: 0).let { if (height(it) <= s.plan.list) it else 0 }
+            val high = height(why)
             Item(high, true) { h ->
                 Row(GlanceModifier.fillMaxWidth().height(h.dp).spoken(spoken).onTap(s.act.open(d.path)), verticalAlignment = Alignment.CenterVertically) {
                     Dot(R.drawable.widget_dot_needs)
@@ -668,7 +670,10 @@ private fun line(s: Scene, text: String, lines: Int = s.fit.lines(text, Sizes.SM
     Item(lines * s.fit.line(Sizes.SMALL) + 4, false) { Words(text, dim, size = Sizes.SMALL, lines = lines) }
 
 private fun heading(s: Scene, title: String) =
-    Item(s.fit.line(Sizes.SMALL) + Sizes.GAP, false) { Words(title, dim, GlanceModifier.padding(top = Sizes.GAP.dp), size = Sizes.SMALL, bold = true) }
+    Item(s.fit.line(Sizes.SMALL) + HEADING_GAP, false) { Words(title, dim, GlanceModifier.padding(top = HEADING_GAP.dp), size = Sizes.SMALL, bold = true) }
+
+/** Above a heading: it belongs to what is under it, and none of its letters show at the edge of a list. */
+private const val HEADING_GAP = 10f
 
 /** Who is working or quiet; on a phone set to numbers only, the numbers and where to change that. */
 private fun goingItems(s: Scene): List<Item> {

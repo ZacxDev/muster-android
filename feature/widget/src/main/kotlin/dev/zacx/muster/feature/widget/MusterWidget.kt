@@ -113,7 +113,7 @@ class MusterWidgetReceiver : GlanceAppWidgetReceiver() {
     /** The launcher gave it another size: the layouts are planned for the size it really has ([WidgetPlan]). */
     override fun onAppWidgetOptionsChanged(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int, newOptions: Bundle) {
         super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
-        later(context) { it.redrawWidgets() }
+        later(context) { it.onResized(appWidgetId) }
     }
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
