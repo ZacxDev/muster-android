@@ -153,6 +153,24 @@ class WidgetContentTest {
         assertEquals(setOf("clear", "clear-nobody-working"), drew)
     }
 
+    /**
+     * 🔴 "All clear at 8:32" cut to "All clear…" would be a false all-clear:
+     * at every size and font size it is there whole, or not at all.
+     */
+    @Test
+    fun anOldAllClearIsNeverCutToAllClear() {
+        var whole = 0
+        for (font in listOf(1f, 1.3f, 1.6f, 2f)) for (name in listOf("clear-old", "clear-unreachable")) for (size in WidgetPlan.SIZES) {
+            val e = nodes(everyState().getValue(name), size, font).firstOrNull { it.tag() == Tags.HEADLINE } as? EmittableWithText ?: continue
+            if ("clear" !in e.text.lowercase() && "nothing" !in e.text.lowercase()) continue
+            whole++
+            val width = if (WidgetPlan.shapeOf(size) == WidgetPlan.Shape.WIDE) (size.width.value - 24 - 12) / 2 else size.width.value - 24
+            val sp = e.style!!.fontSize!!.value
+            assertTrue("$name $size font $font: ${e.text}", AndroidTextFit(scaled(font)).lines(e.text, sp, width, bold = true) <= e.maxLines)
+        }
+        assertTrue(whole > 20)
+    }
+
     /** 🔴 A count that is not known is never a 0, in what is shown or in what is spoken. */
     @Test
     fun anUnknownCountIsNeverZero() {

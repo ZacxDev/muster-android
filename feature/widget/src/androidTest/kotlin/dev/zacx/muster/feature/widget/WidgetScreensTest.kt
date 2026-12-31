@@ -219,7 +219,18 @@ class WidgetScreensTest {
                 }
                 if (now == before && state != "no-server") problems += "$look $state: nothing new was drawn"
                 for ((name, dp) in sizes) {
+                    var at = ""
+                    scenario.onActivity { at = words(view) }
                     size(scenario, view, dp)
+                    // Before Android 12 the launcher holds one size, and Glance draws the next one after the resize.
+                    // Two sizes may draw the same words, so this waits for a change, but not for ever.
+                    val until = System.currentTimeMillis() + (if (SDK >= 31) 0 else 2_500)
+                    while (System.currentTimeMillis() < until) {
+                        Thread.sleep(100)
+                        var now = ""
+                        scenario.onActivity { now = words(view) }
+                        if (now != at) break
+                    }
                     settle(scenario, view)
                     val shot = File(out, "$state--$name.png")
                     photograph(scenario, view, shot)
@@ -264,6 +275,8 @@ class WidgetScreensTest {
     private fun describe(v: View): String = buildString {
         walk(v) { append(it::class.java.simpleName).append(it.width).append('x').append(it.height); if (it is TextView && it !is android.widget.Chronometer) append(it.text) }
     }
+
+    private fun words(v: View): String = buildString { walk(v) { if (it is TextView && it !is android.widget.Chronometer) append(it.text).append('|') } }
 
     private fun walk(v: View, f: (View) -> Unit) {
         if (v.visibility != View.VISIBLE) return

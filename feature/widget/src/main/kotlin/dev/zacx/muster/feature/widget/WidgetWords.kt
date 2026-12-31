@@ -35,12 +35,13 @@ internal class WidgetWords(private val context: Context) {
     fun age(v: WidgetView, narrow: Boolean = false, fits: (String) -> Boolean = { true }): String {
         if (v.refreshing) return s(R.string.widget_updating)
         val at = clock(v.readAt, v.now)
-        return when {
-            // The first that fits; at the last, its day (or its hour) alone.
-            narrow -> listOf(s(R.string.widget_updated, at), at).firstOrNull(fits) ?: at.substringBefore(", ")
-            v.unreachable -> s(R.string.widget_unreachable_since, at)
-            else -> s(R.string.widget_updated, at)
+        val ways = when {
+            narrow -> listOf(s(R.string.widget_updated, at), at)
+            v.unreachable -> listOf(s(R.string.widget_unreachable_since, at), s(R.string.widget_unreachable_since_short, at), at)
+            else -> listOf(s(R.string.widget_updated, at), at)
         }
+        // The first that can be read whole; at the last, its day (or its hour) alone.
+        return ways.firstOrNull(fits) ?: at.substringBefore(", ")
     }
 
     /** The same, said in full for a screen reader. */
@@ -58,6 +59,17 @@ internal class WidgetWords(private val context: Context) {
         WidgetView.Headline.Unknown -> if (short) number(null) + " " + needWord(null) else s(R.string.widget_unknown)
         WidgetView.Headline.Clear -> s(if (short) R.string.widget_clear_short else R.string.widget_clear)
         WidgetView.Headline.WasClear -> s(if (short) R.string.widget_was_clear_short else R.string.widget_was_clear, clock(v.readAt, v.now))
+    }
+
+    /**
+     * The headline on [lines] lines at most. 🔴 Never cut: "All clear at 8:32"
+     * without its end says that all is clear now. What does not fit whole is
+     * said by the number alone, or by the mark for "not known".
+     */
+    fun headlineShort(v: WidgetView, fits: (String) -> Boolean): String {
+        val s = headline(v, short = true)
+        if (fits(s)) return s
+        return number((v.headline as? WidgetView.Headline.Count)?.n)
     }
 
     fun countNamed(n: Int?, word: Int): String = if (n == null) s(R.string.widget_count_unknown, s(word)) else s(R.string.widget_count_named, n, s(word))

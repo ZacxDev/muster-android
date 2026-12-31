@@ -101,6 +101,9 @@ private class Scene(val v: WidgetView, val plan: WidgetPlan, val words: WidgetWo
     val width = size.width.value - 2 * Sizes.PAD
     val height = size.height.value - 2 * WidgetPlan.padding(plan.shape)
 
+    /** The same for one column of the two that a wide widget has. */
+    val column = if (plan.shape == WidgetPlan.Shape.WIDE) (width - Sizes.COLUMN_GAP) / 2 else width
+
     fun onOneLine(s: String, sp: Float = Sizes.SMALL, within: Float = width, bold: Boolean = false) = fit.width(s, sp, bold) <= within
 
     val main: ColorProvider get() = if (v.uncertain) dim else text
@@ -189,13 +192,14 @@ private fun Message(s: Scene) {
 @Composable
 private fun Line(s: Scene) {
     Column(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+        val lines = if (2 * s.fit.line(Sizes.SMALL) <= s.height) 2 else 1
         Words(
-            s.words.headline(s.v, short = true), if (s.v.headline is WidgetView.Headline.Count) s.strong else s.main,
+            s.words.headlineShort(s.v) { s.fit.lines(it, Sizes.SMALL, s.width, bold = true) <= lines }, if (s.v.headline is WidgetView.Headline.Count) s.strong else s.main,
             GlanceModifier.semantics {
                 testTag = Tags.HEADLINE
                 contentDescription = s.words.headline(s.v) + ". " + s.words.ageSpoken(s.v)
             }.onTap(s.act.open(MusterPages.NEEDS_YOU)),
-            size = Sizes.SMALL, bold = true, lines = if (2 * s.fit.line(Sizes.SMALL) <= s.height) 2 else 1,
+            size = Sizes.SMALL, bold = true, lines = lines,
         )
     }
 }
@@ -206,7 +210,7 @@ private fun Headline(s: Scene, narrow: Boolean) {
     val h = s.v.headline
     val n = (h as? WidgetView.Headline.Count)?.n
     val digits = s.words.number(n)
-    val digitSize = if (narrow && digits.length > 1) Sizes.NUMBER else Sizes.BIG
+    val digitSize = if ((narrow && digits.length > 1) || s.fit.line(Sizes.BIG) > s.height) Sizes.NUMBER else Sizes.BIG
     // The big number, while it and every word beside it can be drawn whole (at the largest text sizes they cannot).
     val beside = s.width - s.fit.width(digits, digitSize, bold = true) - Sizes.GAP
     val big = !s.plan.compact && (h is WidgetView.Headline.Count || h is WidgetView.Headline.Unknown) &&
@@ -217,11 +221,13 @@ private fun Headline(s: Scene, narrow: Boolean) {
     }.onTap(s.act.open(MusterPages.NEEDS_YOU))
     if (!big) {
         val long = s.words.headline(s.v)
-        val short = s.plan.compact || (narrow && h !is WidgetView.Headline.Clear) || s.fit.lines(long, Sizes.BODY, s.width, bold = true) > 2
-        val sentence = if (short) s.words.headline(s.v, short = true) else long
+        val size = if (s.plan.compact) Sizes.SMALL else Sizes.BODY
+        val lines = if (s.plan.compact) 1 else (s.height / s.fit.line(Sizes.BODY)).toInt().coerceIn(1, 2)
+        val fits = { x: String -> s.fit.lines(x, size, s.column, bold = true) <= lines }
+        val short = s.plan.compact || (narrow && h !is WidgetView.Headline.Clear) || !fits(long)
+        val sentence = if (short) s.words.headlineShort(s.v, fits) else long
         Words(
-            sentence, s.main, mod, size = if (s.plan.compact) Sizes.SMALL else Sizes.BODY, bold = true,
-            lines = if (s.plan.compact) 1 else (s.height / s.fit.line(Sizes.BODY)).toInt().coerceIn(1, 2),
+            sentence, s.main, mod, size = size, bold = true, lines = lines,
         )
         return
     }
@@ -235,7 +241,7 @@ private fun Headline(s: Scene, narrow: Boolean) {
 @Composable
 private fun Age(s: Scene, narrow: Boolean = false, modifier: GlanceModifier = GlanceModifier, align: TextAlign = TextAlign.Start) {
     Words(
-        s.words.age(s.v, narrow) { s.onOneLine(it) }, dim,
+        s.words.age(s.v, narrow) { s.onOneLine(it, within = s.column) }, dim,
         modifier.semantics {
             testTag = Tags.AGE
             contentDescription = s.words.ageSpoken(s.v)
@@ -505,7 +511,7 @@ private fun LazyListScope.agents(s: Scene) {
         item {
             val context = LocalContext.current
             val change = context.getString(R.string.widget_change)
-            Row(GlanceModifier.fillMaxWidth().height(rowHeight()).onTap(s.act.open(MusterPages.DEVICES)), verticalAlignment = Alignment.CenterVertically) {
+            Row(GlanceModifier.fillMaxWidth().height(maxOf(Sizes.TOUCH, 2 * s.fit.line(Sizes.SMALL) + 4).dp).onTap(s.act.open(MusterPages.DEVICES)), verticalAlignment = Alignment.CenterVertically) {
                 Words(context.getString(R.string.widget_numbers_only), dim, GlanceModifier.defaultWeight(), size = Sizes.SMALL, lines = 2)
                 Words(change, accent, size = Sizes.BUTTON, bold = true)
             }
@@ -577,7 +583,7 @@ private fun AgentRow(s: Scene, a: PhoneSummary.Agent) {
             // The name comes first: with large text the time gets shorter, then goes.
             s.v.uncertain -> {
                 val at = s.words.clock(since, s.v.now)
-                val room = (if (s.plan.shape == WidgetPlan.Shape.WIDE) (s.width - Sizes.COLUMN_GAP) / 2 else s.width) * 0.45f
+                val room = s.column * 0.45f
                 val said = listOf(context.getString(R.string.widget_since, at), at).firstOrNull { s.onOneLine(it, within = room) }
                 if (said != null) Words(said, dim, size = Sizes.SMALL)
             }

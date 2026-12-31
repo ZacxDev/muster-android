@@ -50,6 +50,7 @@
     <string name="widget_updated">Updated %1$s</string>
     <string name="widget_updating">Updating…</string>
     <string name="widget_unreachable_since">Can\'t reach muster · %1$s</string>
+    <string name="widget_unreachable_since_short">No answer · %1$s</string>
     <string name="widget_partial">Some of this could not be read.</string>
     <string name="widget_refresh">Refresh</string>
 
