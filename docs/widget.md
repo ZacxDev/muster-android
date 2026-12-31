@@ -62,7 +62,7 @@ When the last widget goes, the app takes the capability back.
   that read was recent. Otherwise it says when nothing needed you.
 - A count that is not known is drawn as "–", never as 0.
 - It always says when it was last updated. After 35 minutes without a good read
-  it is dimmed and its running times stop, with no network needed for that.
+  it is dimmed, no button stands out any more, and its running times stop, with no network needed for that.
 - If the last read failed it says that muster could not be reached, and since when.
 
 ## What a tap does

@@ -229,7 +229,7 @@ class WidgetContentTest {
         assertTrue(listOf("2", "5", "3", "working", "finished").all { has(WidgetPlan.STRIP, it) } && !has(WidgetPlan.STRIP, who))
         assertTrue(listOf(who, question, "1 of 2", "Compact", "With photo", "Open").all { has(WidgetPlan.CARD, it) })
         assertTrue(listOf("Compact", "With photo").all { has(WidgetPlan.CARD_LOW, it) })
-        for (large in listOf(WidgetPlan.LIST, WidgetPlan.WIDE)) {
+        for (large in listOf(WidgetPlan.LIST, WidgetPlan.TALL, WidgetPlan.WIDE)) {
             assertTrue(
                 "$large",
                 listOf(who, question, "Compact", "Invoice export: Approve the plan?", "Search speed-up", "5 working", "Docs refresh", "3 finished", "Login page", "Chief", "New task")

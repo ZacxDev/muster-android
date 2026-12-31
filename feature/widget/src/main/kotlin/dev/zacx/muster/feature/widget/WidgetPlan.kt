@@ -15,6 +15,9 @@ interface TextFit {
     fun line(sp: Float): Float
 
     fun lines(text: String, sp: Float, width: Float, bold: Boolean = false): Int
+
+    /** [text] on one line. */
+    fun width(text: String, sp: Float, bold: Boolean = false): Float
 }
 
 /** Measured with the phone's own font and font scale, as the launcher will lay it out. */
@@ -25,12 +28,15 @@ class AndroidTextFit(context: Context) : TextFit {
 
     override fun lines(text: String, sp: Float, width: Float, bold: Boolean): Int = layout(text, sp, width, bold).lineCount
 
+    override fun width(text: String, sp: Float, bold: Boolean): Float = ceil(paint(sp, bold).measureText(text) / dm.density)
+
+    private fun paint(sp: Float, bold: Boolean) = TextPaint(TextPaint.ANTI_ALIAS_FLAG).apply {
+        textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp, dm)
+        typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+    }
+
     private fun layout(text: String, sp: Float, width: Float, bold: Boolean): StaticLayout {
-        val paint = TextPaint(TextPaint.ANTI_ALIAS_FLAG).apply {
-            textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp, dm)
-            typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-        }
-        return StaticLayout.Builder.obtain(text, 0, text.length, paint, (width * dm.density).toInt().coerceAtLeast(1))
+        return StaticLayout.Builder.obtain(text, 0, text.length, paint(sp, bold), (width * dm.density).toInt().coerceAtLeast(1))
             .setBreakStrategy(Layout.BREAK_STRATEGY_HIGH_QUALITY).build()
     }
 }
@@ -85,30 +91,33 @@ data class WidgetPlan(
     companion object {
         /**
          * The sizes the widget is drawn at; the launcher shows the largest that
-         * fits. Each is just under a Pixel's cell in portrait, (73n-16) x
-         * (118m-16) dp, with room for launchers whose cells are a little
-         * smaller. Few on purpose: every one is sent to the launcher each time.
+         * fits. Each is under a Pixel's cell in portrait, (73n-16) x (118m-16)
+         * dp, by at least another 16 dp each way: a launcher may add its own
+         * margin, and one that is a little too small would fall back to a much
+         * smaller layout. Few on purpose: every one is sent to the launcher
+         * each time.
          */
         val LINE = DpSize(110.dp, 40.dp)
-        val SMALL = DpSize(120.dp, 90.dp) // 2x1: 130x102
-        val SQUARE = DpSize(120.dp, 200.dp) // 2x2: 130x220
-        val STRIP = DpSize(250.dp, 90.dp) // 4x1: 276x102
-        val CARD_LOW = DpSize(250.dp, 160.dp) // 4x2 where cells are low
-        val CARD = DpSize(250.dp, 214.dp) // 4x2: 276x220
-        val LIST = DpSize(250.dp, 324.dp) // 4x3: 276x338, and every taller one
-        val WIDE = DpSize(500.dp, 324.dp) // a tablet, an unfolded phone
+        val SMALL = DpSize(110.dp, 84.dp) // 2x1: 130x102
+        val SQUARE = DpSize(110.dp, 170.dp) // 2x2: 130x220
+        val STRIP = DpSize(240.dp, 84.dp) // 4x1: 276x102
+        val CARD_LOW = DpSize(240.dp, 150.dp) // 4x2 where cells are low
+        val CARD = DpSize(240.dp, 214.dp) // 4x2: 276x220, whole; "Open" needs this height, and CARD_LOW is close below
+        val LIST = DpSize(240.dp, 300.dp) // 4x3: 276x338
+        val TALL = DpSize(240.dp, 430.dp) // 4x4: 276x456, and every taller one
+        val WIDE = DpSize(480.dp, 300.dp) // a tablet, an unfolded phone
 
-        val SIZES = setOf(LINE, SMALL, SQUARE, STRIP, CARD_LOW, CARD, LIST, WIDE)
+        val SIZES = setOf(LINE, SMALL, SQUARE, STRIP, CARD_LOW, CARD, LIST, TALL, WIDE)
 
         fun shapeOf(size: DpSize): Shape {
             val w = size.width.value
             val h = size.height.value
             return when {
                 h < 80 -> Shape.LINE
-                w < 240 -> if (h < 190) Shape.SMALL else Shape.SQUARE
-                h < 150 -> Shape.STRIP
-                h < 310 -> Shape.CARD
-                w < 480 -> Shape.LIST
+                w < 230 -> if (h < 160) Shape.SMALL else Shape.SQUARE
+                h < 140 -> Shape.STRIP
+                h < 290 -> Shape.CARD
+                w < 470 -> Shape.LIST
                 else -> Shape.WIDE
             }
         }
@@ -194,6 +203,7 @@ data class WidgetPlan(
             val body = fit.line(Sizes.BODY)
             val small = fit.line(Sizes.SMALL)
             val button = button(fit)
+            val keepAge = mustSayAge(v)
             var left = h - footer
             val age = small + 4f
             // Who asks, and the space drawn under it.
@@ -202,16 +212,16 @@ data class WidgetPlan(
             if (top == null) return WidgetPlan(shape, updated = true, counts = true, open = left >= 2 * body + button + age + Sizes.GAP)
             val noteLines = note?.let { fit.lines(it, Sizes.SMALL, w).coerceAtMost(3) } ?: 0
             left -= noteLines * small + (if (noteLines > 0) Sizes.GAP else 0f)
+            // The time that must be there is set aside before anything else.
+            if (keepAge) left -= age
 
             val want = fit.lines(top.line, Sizes.BODY, w).coerceAtLeast(1)
-            val keepAge = mustSayAge(v)
             val rows = if (canAnswer(v)) rows(top.answer!!.options, w, fit) else emptyList()
             val asked = want * body
             val buttons = rows.size * (button + Sizes.GAP)
-            if (rows.isNotEmpty() && asked + buttons + (if (keepAge) age else 0f) <= left) {
+            if (rows.isNotEmpty() && asked + buttons <= left) {
                 left -= asked + buttons
                 var updated = keepAge
-                if (updated) left -= age
                 val header = left >= head
                 if (header) left -= head
                 if (!updated && left >= age) { updated = true; left -= age }
@@ -221,8 +231,8 @@ data class WidgetPlan(
             // No answers here: read as much as fits, and open it.
             val open = left >= body + button + Sizes.GAP
             if (open) left -= button + Sizes.GAP
-            val updated = left >= 2 * body + age || keepAge
-            if (updated) left -= age
+            val updated = keepAge || left >= 2 * body + age
+            if (updated && !keepAge) left -= age
             val header = left >= body + head
             if (header) left -= head
             val lines = (left / body).toInt().coerceIn(1, want)

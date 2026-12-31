@@ -58,7 +58,8 @@ for look in "$@"; do
   log=$out/$look.log
   # am instrument exits 0 whatever the tests did: its own words decide.
   adb shell am instrument -w -e look "$look" "$pkg/$runner" | tee "$log"
-  adb pull "/sdcard/Android/data/$pkg/files/widget/$look" "$out/" >/dev/null || true
+  # From the test app's own storage: it is debuggable, and Android 11 shows adb no other app's.
+  adb exec-out run-as "$pkg" tar -c -C files/widget "$look" | tar -x -C "$out" || echo "widget-screens: no pictures of $look"
   grep -q '^OK (' "$log" || { failed=1; echo "widget-screens: $look FAILED"; }
 done
 adb logcat -d -s MusterWidget GlanceAppWidget AndroidRuntime >"$out/logcat.txt" || true

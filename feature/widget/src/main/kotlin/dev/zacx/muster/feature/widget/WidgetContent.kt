@@ -7,6 +7,7 @@ import android.widget.RemoteViews
 import androidx.annotation.ColorRes
 import androidx.annotation.DrawableRes
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceModifier
@@ -95,7 +96,13 @@ private val accent get() = colour(R.color.widget_accent)
 private val error get() = colour(R.color.widget_error)
 
 /** Everything the layouts read. */
-private class Scene(val v: WidgetView, val plan: WidgetPlan, val words: WidgetWords, val act: WidgetActions) {
+private class Scene(val v: WidgetView, val plan: WidgetPlan, val words: WidgetWords, val act: WidgetActions, val fit: TextFit, size: DpSize) {
+    /** Room for the content, dp. */
+    val width = size.width.value - 2 * Sizes.PAD
+    val height = size.height.value - 2 * WidgetPlan.padding(plan.shape)
+
+    fun onOneLine(s: String, sp: Float = Sizes.SMALL, within: Float = width, bold: Boolean = false) = fit.width(s, sp, bold) <= within
+
     val main: ColorProvider get() = if (v.uncertain) dim else text
     val strong: ColorProvider get() = if (v.uncertain) dim else accent
 }
@@ -126,8 +133,9 @@ internal fun WidgetContent(v: WidgetView, act: WidgetActions) {
     val context = LocalContext.current
     val words = WidgetWords(context)
     val note = v.note?.takeIf { it.ask == v.top?.answer?.ask }?.let(words::note)
-    val plan = WidgetPlan.of(LocalSize.current, v, AndroidTextFit(context), note)
-    val scene = Scene(v, plan, words, act)
+    val fit = AndroidTextFit(context)
+    val plan = WidgetPlan.of(LocalSize.current, v, fit, note)
+    val scene = Scene(v, plan, words, act, fit, LocalSize.current)
     val line = plan.shape == WidgetPlan.Shape.LINE
     val whole = when (v.state) {
         WidgetView.State.CHOOSE_SERVER -> act.choose()
@@ -159,12 +167,19 @@ internal fun WidgetContent(v: WidgetView, act: WidgetActions) {
 @Composable
 private fun Message(s: Scene) {
     val low = s.plan.shape in setOf(WidgetPlan.Shape.LINE, WidgetPlan.Shape.SMALL, WidgetPlan.Shape.STRIP)
-    val m = if (s.v.refreshing) s.words.age(s.v) else s.words.message(s.v.state)
+    val whole = if (s.v.refreshing) s.words.age(s.v) else s.words.message(s.v.state)
+    val size = if (low) Sizes.SMALL else Sizes.BODY
+    val lines = s.fit.lines(whole, size, s.width)
+    val m = if (lines * s.fit.line(size) <= s.height) whole else s.words.messageShort(s.v.state)
     Column(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalAlignment = Alignment.CenterHorizontally) {
-        if (!low && s.v.server != null) Words(s.v.server, dim, size = Sizes.SMALL)
+        if (!low && s.v.server != null && m == whole) Words(s.v.server, dim, size = Sizes.SMALL)
         Words(
-            m, text, GlanceModifier.tag(Tags.MESSAGE), size = if (low) Sizes.SMALL else Sizes.BODY,
-            lines = if (s.plan.shape == WidgetPlan.Shape.LINE) 2 else 4, align = TextAlign.Center,
+            m, text,
+            GlanceModifier.semantics {
+                testTag = Tags.MESSAGE
+                contentDescription = whole
+            },
+            size = size, lines = if (m == whole) lines else 1, align = TextAlign.Center,
         )
     }
 }
@@ -180,7 +195,7 @@ private fun Line(s: Scene) {
                 testTag = Tags.HEADLINE
                 contentDescription = s.words.headline(s.v) + ". " + s.words.ageSpoken(s.v)
             }.onTap(s.act.open(MusterPages.NEEDS_YOU)),
-            size = Sizes.SMALL, bold = true, lines = 2,
+            size = Sizes.SMALL, bold = true, lines = if (2 * s.fit.line(Sizes.SMALL) <= s.height) 2 else 1,
         )
     }
 }
@@ -195,7 +210,9 @@ private fun Headline(s: Scene, narrow: Boolean) {
         contentDescription = s.words.headline(s.v)
     }.onTap(s.act.open(MusterPages.NEEDS_YOU))
     if (!big) {
-        val sentence = s.words.headline(s.v, short = s.plan.compact || (narrow && h !is WidgetView.Headline.Clear))
+        val long = s.words.headline(s.v)
+        val short = s.plan.compact || (narrow && h !is WidgetView.Headline.Clear) || s.fit.lines(long, Sizes.BODY, s.width, bold = true) > 2
+        val sentence = if (short) s.words.headline(s.v, short = true) else long
         Words(sentence, s.main, mod, size = if (s.plan.compact) Sizes.SMALL else Sizes.BODY, bold = true, lines = if (s.plan.compact) 1 else 2)
         return
     }
@@ -211,7 +228,7 @@ private fun Headline(s: Scene, narrow: Boolean) {
 @Composable
 private fun Age(s: Scene, narrow: Boolean = false, modifier: GlanceModifier = GlanceModifier, align: TextAlign = TextAlign.Start) {
     Words(
-        s.words.age(s.v, narrow), dim,
+        s.words.age(s.v, narrow) { s.onOneLine(it) }, dim,
         modifier.semantics {
             testTag = Tags.AGE
             contentDescription = s.words.ageSpoken(s.v)
@@ -272,12 +289,15 @@ private fun Strip(s: Scene) {
                 else -> null
             }
             val at = GlanceModifier.defaultWeight().fillMaxHeight()
+            // With large text, as many as can be read whole; what needs you is always the first.
+            val words = listOf(s.words.needWord(n), s.words.agentState(AgentState.WORKING), s.words.agentState(AgentState.FINISHED))
+            val columns = (3 downTo 2).firstOrNull { k -> words.take(k).all { s.onOneLine(it, within = s.width / k - 2) } } ?: 1
             Number(s, n, s.words.needWord(n), s.words.needSpoken(n), at, s.strong, MusterPages.NEEDS_YOU)
             val c = sum.counts
-            if (c.working != null || sum.partial) {
+            if (columns > 1 && (c.working != null || sum.partial)) {
                 Number(s, c.working, s.words.agentState(AgentState.WORKING), s.words.countNamed(c.working, R.string.widget_working), at, s.main, MusterPages.AGENTS)
             }
-            if (c.finished != null || sum.partial) {
+            if (columns > 2 && (c.finished != null || sum.partial)) {
                 Number(s, c.finished, s.words.agentState(AgentState.FINISHED), s.words.countNamed(c.finished, R.string.widget_finished), at, s.main, MusterPages.AGENTS)
             }
         }
@@ -366,7 +386,7 @@ private fun Top(s: Scene) {
                         row.forEachIndexed { i, at ->
                             if (i > 0) Spacer(GlanceModifier.width(Sizes.GAP.dp))
                             val o = options[at]
-                            Button(o, context.getString(R.string.widget_answer_spoken, o), s.act.answer(d, o), at == 0, Tags.ANSWER, GlanceModifier.defaultWeight())
+                            Button(o, context.getString(R.string.widget_answer_spoken, o), s.act.answer(d, o), at == 0 && !s.v.uncertain, Tags.ANSWER, GlanceModifier.defaultWeight())
                         }
                     }
                 }
@@ -375,7 +395,7 @@ private fun Top(s: Scene) {
         if (s.plan.open) {
             Spacer(GlanceModifier.height(Sizes.GAP.dp))
             val label = context.getString(R.string.widget_open_question)
-            Button(label, label, s.act.open(d.path), s.plan.answers.isEmpty(), Tags.OPEN, GlanceModifier.fillMaxWidth())
+            Button(label, label, s.act.open(d.path), s.plan.answers.isEmpty() && !s.v.uncertain, Tags.OPEN, GlanceModifier.fillMaxWidth())
         }
     }
 }
@@ -387,7 +407,8 @@ private fun Card(s: Scene) {
         Spacer(GlanceModifier.defaultWeight())
         if (s.plan.updated) {
             Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                val counts = if (s.plan.counts && !s.v.unreachable) s.words.counts(s.v) else ""
+                // Beside the time only when both can be read whole.
+                val counts = s.words.counts(s.v).takeIf { s.plan.counts && s.onOneLine(it + s.words.age(s.v), within = s.width - 2 * Sizes.GAP) }.orEmpty()
                 Words(counts, dim, GlanceModifier.defaultWeight(), size = Sizes.SMALL)
                 Age(s)
             }
@@ -557,5 +578,7 @@ private fun AgentRow(s: Scene, a: PhoneSummary.Agent) {
 private fun Running(elapsedMs: Long) {
     val rv = RemoteViews(LocalContext.current.packageName, R.layout.widget_chronometer)
     rv.setChronometer(R.id.widget_chronometer, SystemClock.elapsedRealtime() - elapsedMs, null, true)
-    AndroidRemoteViews(rv)
+    // A width of its own, or it takes the whole row and the name is gone. Room for the next digit as it counts.
+    val widest = if (elapsedMs < 9 * 3_600_000L) "0:00:00" else "000:00:00"
+    AndroidRemoteViews(rv, GlanceModifier.width((AndroidTextFit(LocalContext.current).width(widest, Sizes.SMALL) + 2).dp))
 }

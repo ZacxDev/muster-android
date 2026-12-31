@@ -73,6 +73,13 @@
     <string name="widget_unreachable">Can\'t reach muster. Tap to try again.</string>
     <string name="widget_server_too_old">Your muster server needs an update for this widget.</string>
     <string name="widget_app_too_old">Update the app to see this.</string>
+    <!-- The same in a few words, where the sentence does not fit. -->
+    <string name="widget_no_server_short">No server</string>
+    <string name="widget_choose_server_short">Choose server</string>
+    <string name="widget_unpaired_short">Not paired</string>
+    <string name="widget_unreachable_short">No answer</string>
+    <string name="widget_server_too_old_short">Update server</string>
+    <string name="widget_app_too_old_short">Update app</string>
     <string name="widget_error">The widget could not be drawn. Open muster.</string>
 
     <!-- Choosing the server. -->

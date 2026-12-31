@@ -59,8 +59,9 @@ class WidgetTestApp : Application(), WidgetHost {
 
     override val widgets by lazy {
         WidgetCenter(
-            this, tenants, store, WidgetBindings(this), ::DeviceApi,
-            // Nothing is read in this test: a read would replace the summary it drew.
+            this, tenants, store, WidgetBindings(this),
+            // Nothing is read in this test: a read that begins never ends, so it cannot replace the summary drawn here.
+            api = { while (true) Thread.sleep(60_000); @Suppress("UNREACHABLE_CODE") DeviceApi(it) },
             readConfig = { error("not in this test") }, onRevoked = {}, advertise = {},
             open = { _, path -> Intent(Intent.ACTION_VIEW).setPackage(packageName).putExtra("path", path) },
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
@@ -103,12 +104,14 @@ class WidgetScreensTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val app = instrumentation.targetContext.applicationContext as WidgetTestApp
     private val look = InstrumentationRegistry.getArguments().getString("look") ?: "light"
-    private val out = File(app.getExternalFilesDir(null), "widget/$look").apply { mkdirs() }
+    private val out = File(app.filesDir, "widget/$look").apply { mkdirs() }
 
     /** What a home screen gives each size: Pixel cells (73n-16 x 118m-16 dp), a low 4x2, a tablet, and landscape. */
     private val sizes = linkedMapOf(
         "2x1" to (130 to 102), "2x2" to (130 to 220), "4x1" to (276 to 102), "4x2" to (276 to 220), "4x2-low" to (260 to 170),
         "4x3" to (276 to 338), "4x4" to (276 to 456), "4x5" to (276 to 574), "tablet" to (560 to 400), "landscape-4x1" to (380 to 52),
+        // A launcher that keeps a margin of its own inside its cells.
+        "2x2-narrow" to (114 to 204), "4x1-narrow" to (244 to 86), "4x2-narrow" to (244 to 204),
     )
 
     private val paired = DeviceRecord(
@@ -153,6 +156,16 @@ class WidgetScreensTest {
         "failed" to (
             paired to held(body(), note = AnswerNote(1, AnswerNote.State.FAILED, "Not sent: muster could not be reached. Tap the button again.", System.currentTimeMillis()))
             ),
+        // The most the server may send: it all has to reach the launcher in one piece.
+        "many" to (
+            paired to held(
+                body(
+                    needs = "14", working = "20",
+                    decisions = (1..10).joinToString(",", "[", "]") { """{"id":"$it","who":"Agent number $it","line":"${"Question $it is as long as it may be ".repeat(4).take(138)}?","since":"${ago(it)}","path":"/asks/$it"}""" },
+                    agents = (1..30).joinToString(",", "[", "]") { """{"id":"$it","name":"Agent number $it with a long name","state":"${if (it > 12) "finished" else "working"}","since":"${ago(it * 7)}","path":"/s/$it"}""" },
+                ),
+            )
+            ),
         "unpaired" to (paired.unpaired() to null),
         "server-too-old" to (paired to held(null, problem = ReadProblem.SERVER_TOO_OLD)),
         "no-server" to (null to null),
@@ -185,6 +198,9 @@ class WidgetScreensTest {
             // Placing it makes the app look for something to read. There is no server yet, so nothing is.
             Thread.sleep(3_000)
             for ((state, held) in states()) {
+                // At a size where every state looks different.
+                size(scenario, view, sizes.getValue("4x4"))
+                settle(scenario, view)
                 var before = ""
                 scenario.onActivity { before = describe(view) }
                 app.show(held.first)
@@ -199,16 +215,7 @@ class WidgetScreensTest {
                 }
                 if (now == before && state != "no-server") problems += "$look $state: nothing new was drawn"
                 for ((name, dp) in sizes) {
-                    scenario.onActivity { a ->
-                        val d = a.resources.displayMetrics.density
-                        view.layoutParams = FrameLayout.LayoutParams((dp.first * d).toInt(), (dp.second * d).toInt()).apply { topMargin = (40 * d).toInt(); leftMargin = (8 * d).toInt() }
-                        if (android.os.Build.VERSION.SDK_INT >= 31) {
-                            view.updateAppWidgetSize(Bundle(), listOf(SizeF(dp.first.toFloat(), dp.second.toFloat())))
-                        } else {
-                            @Suppress("DEPRECATION")
-                            view.updateAppWidgetSize(Bundle(), dp.first, dp.second, dp.first, dp.second)
-                        }
-                    }
+                    size(scenario, view, dp)
                     settle(scenario, view)
                     val shot = File(out, "$state--$name.png")
                     photograph(scenario, view, shot)
@@ -221,6 +228,19 @@ class WidgetScreensTest {
         File(out, "problems.txt").writeText(problems.joinToString("\n"))
         assertEquals("one picture of each size in each state", states().size * sizes.size, pictures)
         assertTrue("cut off:\n" + problems.joinToString("\n"), problems.isEmpty())
+    }
+
+    private fun size(scenario: ActivityScenario<HomeScreenActivity>, view: AppWidgetHostView, dp: Pair<Int, Int>) = scenario.onActivity { a ->
+        val d = a.resources.displayMetrics.density
+        // The host view puts its own margin back whenever the app is updated; the sizes here are without it.
+        view.setPadding(0, 0, 0, 0)
+        view.layoutParams = FrameLayout.LayoutParams((dp.first * d).toInt(), (dp.second * d).toInt()).apply { topMargin = (40 * d).toInt(); leftMargin = (8 * d).toInt() }
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            view.updateAppWidgetSize(Bundle(), listOf(SizeF(dp.first.toFloat(), dp.second.toFloat())))
+        } else {
+            @Suppress("DEPRECATION")
+            view.updateAppWidgetSize(Bundle(), dp.first, dp.second, dp.first, dp.second)
+        }
     }
 
     /** Waits until Glance's drawing has arrived and the layout has been quiet for a moment. */
@@ -253,6 +273,11 @@ class WidgetScreensTest {
         val whole = Rect().also { host.getGlobalVisibleRect(it) }
         fun check(v: View, inList: Boolean) {
             if (v.visibility != View.VISIBLE) return
+            // In a list too, a text squeezed to nothing by what stands beside it is gone, wherever the list is scrolled to.
+            if (inList && v is TextView && v.text.isNotEmpty() && v.layout != null) {
+                val shown = (0 until minOf(v.lineCount, v.maxLines.coerceAtLeast(1))).sumOf { v.layout.getLineEnd(it) - v.layout.getLineStart(it) - v.layout.getEllipsisCount(it) }
+                if (v.width == 0 || shown < minOf(4, v.text.length)) out += "'${v.text}' is squeezed out of its row"
+            }
             if (!inList && v is TextView && v.text.isNotEmpty()) {
                 val at = IntArray(2).also(v::getLocationInWindow)
                 val r = Rect(at[0], at[1], at[0] + v.width, at[1] + v.height)

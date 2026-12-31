@@ -32,11 +32,12 @@ internal class WidgetWords(private val context: Context) {
     }
 
     /** How old what is shown is. [narrow]: two cells wide, where the time itself must not be cut off. */
-    fun age(v: WidgetView, narrow: Boolean = false): String {
+    fun age(v: WidgetView, narrow: Boolean = false, fits: (String) -> Boolean = { true }): String {
         if (v.refreshing) return s(R.string.widget_updating)
         val at = clock(v.readAt, v.now)
         return when {
-            narrow -> if (at.length > 8) at else s(R.string.widget_updated, at)
+            // The first that fits; at the last, its day (or its hour) alone.
+            narrow -> listOf(s(R.string.widget_updated, at), at).firstOrNull(fits) ?: at.substringBefore(", ")
             v.unreachable -> s(R.string.widget_unreachable_since, at)
             else -> s(R.string.widget_updated, at)
         }
@@ -92,6 +93,19 @@ internal class WidgetWords(private val context: Context) {
             PhoneSummary.AgentState.WORKING -> R.string.widget_working
             PhoneSummary.AgentState.QUIET -> R.string.widget_quiet
             PhoneSummary.AgentState.FINISHED -> R.string.widget_finished
+        },
+    )
+
+    /** [message] in two or three words, for the sizes where the sentence does not fit. */
+    fun messageShort(state: WidgetView.State): String = s(
+        when (state) {
+            WidgetView.State.NO_SERVER -> R.string.widget_no_server_short
+            WidgetView.State.CHOOSE_SERVER -> R.string.widget_choose_server_short
+            WidgetView.State.UNPAIRED -> R.string.widget_unpaired_short
+            WidgetView.State.LOADING, WidgetView.State.READY -> R.string.widget_loading
+            WidgetView.State.UNREACHABLE -> R.string.widget_unreachable_short
+            WidgetView.State.SERVER_TOO_OLD -> R.string.widget_server_too_old_short
+            WidgetView.State.APP_TOO_OLD -> R.string.widget_app_too_old_short
         },
     )
 
