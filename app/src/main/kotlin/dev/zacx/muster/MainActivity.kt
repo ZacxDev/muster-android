@@ -48,6 +48,7 @@ import dev.zacx.muster.core.model.MusterPath
 import dev.zacx.muster.feature.notify.Channels
 import dev.zacx.muster.feature.push.PushRegistrar
 import dev.zacx.muster.feature.shell.BridgeMessage
+import dev.zacx.muster.feature.widget.MusterWidget
 import dev.zacx.muster.feature.shell.ExternalAppOpener
 import dev.zacx.muster.feature.shell.MicrophoneAccess
 import dev.zacx.muster.feature.shell.OriginPolicy
@@ -211,6 +212,8 @@ class MainActivity : ComponentActivity() {
         // notifications are withdrawn (StaleSweeper; throttled, silent on any
         // failure). onResume follows onCreate, so this covers the first open.
         lifecycleScope.launch { staleSweeper.onForeground() }
+        // Off this thread and off the start-up path: nothing at all with no widget placed.
+        app.scope.launch { app.widgets.onAppOpened() }
         // A server removed or switched elsewhere (the background job, another
         // window): the shell follows the tenant in view.
         val shown = shownTenant ?: return
@@ -609,6 +612,7 @@ class MainActivity : ComponentActivity() {
                 // Off the start-up path: after the first commit, on a background thread; paired phones only.
                 refreshScheduled = true
                 app.scope.launch { local.syncRefresh(app.tenants.read().all.any { it.device.paired }) }
+                app.scope.launch { MusterWidget.publishPreview(applicationContext, appVersionCode()) }
             }
         }
         val o = overlay ?: return
@@ -689,6 +693,7 @@ class MainActivity : ComponentActivity() {
             if (out is Pairing.Outcome.Paired) {
                 askNotificationPermission()
                 app.scope.launch { local.syncRefresh(paired = true) }
+                app.scope.launch { runCatching { app.widgets.onPaired(id) } }
                 refreshPush(id, registerIfNeeded = true)
                 webView?.reload()
             }
@@ -769,6 +774,8 @@ class MainActivity : ComponentActivity() {
                         onRetryPush = { refreshPush(t.id, registerIfNeeded = true) },
                         onUnpair = { unpair(t.id) },
                         onRemoveServer = { open = null; removeServer(t.id) },
+                        onAddWidget = if (MusterWidget.canOffer(this)) ({ offerWidget(t.id) }) else null,
+                        onReadableByPhone = { lifecycleScope.launch { openPath(t.id, "/account#devices") } },
                         onClose = { open = null },
                     )
                 } else {
@@ -808,11 +815,28 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** The launcher asks where to put a widget that shows tenant [id]. */
+    private fun offerWidget(id: String) {
+        lifecycleScope.launch {
+            val offered = runCatching { MusterWidget.offer(this@MainActivity, id) }.getOrDefault(false)
+            if (!offered) Toast.makeText(this@MainActivity, R.string.widget_not_offered, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    /** Tenant [id]'s page at [path], from a native screen. */
+    private suspend fun openPath(id: String, path: String) {
+        if (!app.tenants.select(id)) return
+        val t = app.tenants.read().byId(id) ?: return
+        showShell(t, path)
+    }
+
     private fun openNotificationSettings() {
         startActivity(
             Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName),
         )
     }
+
+    private fun appVersionCode(): Long = runCatching { packageManager.getPackageInfo(packageName, 0).longVersionCode }.getOrDefault(0)
 
     private fun appVersion(): String =
         runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?"

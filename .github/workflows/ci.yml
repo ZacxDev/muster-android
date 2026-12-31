@@ -63,3 +63,57 @@ jobs:
           name: app-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+  # The home screen widget as a launcher shows it: real RemoteViews in a real
+  # widget host, at every size in every state. It fails when anything is cut
+  # off; the pictures are in its artifact, to be looked at.
+  widget:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Android 15: wallpaper colours, all sizes sent at once.
+          - api: 35
+            target: google_apis
+            looks: light dark large largest rtl
+          # Android 11, the oldest supported: the app's own colours, no stretching.
+          - api: 30
+            target: google_apis
+            looks: light dark largest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
+
+      - name: The widget's test app
+        run: ./gradlew --no-daemon :feature:widget:assembleDebugAndroidTest
+
+      - name: Let the emulator use the runner's KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Photograph the widget
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.target }}
+          arch: x86_64
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          disable-animations: true
+          script: scripts/widget-screens feature/widget/build/outputs/apk/androidTest/debug/widget-debug-androidTest.apk widget-screens ${{ matrix.looks }}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: widget-screens-api${{ matrix.api }}
+          path: widget-screens
+          if-no-files-found: error

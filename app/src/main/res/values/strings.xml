@@ -16,5 +16,6 @@
     <string name="webview_update_title">Update Android System WebView</string>
     <string name="webview_update">A second muster server needs a newer Android System WebView, so that each server keeps its own sign-in. Update it from your app store, then add the server again. This server keeps working.</string>
     <string name="qr_unknown_server">That muster server is not added in this app. Add it first, then scan the code again.</string>
+    <string name="widget_not_offered">Your home screen can\'t add it from here. Long-press the home screen, choose Widgets, then muster.</string>
     <string name="server_removed">Removed %1$s from this phone.</string>
 </resources>

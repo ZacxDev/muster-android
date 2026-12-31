@@ -45,6 +45,16 @@ server's web pages, over HTTPS, and sends that server:
   The app also reads the server's public name and logo (when you add the
   server, when the app starts and in that background check), unless the
   server's last answer is still fresh.
+- **For the home screen widget, only while you have one placed:** the app asks
+  each server that a widget shows for a short summary (with the device
+  credential): how many things need you, the first line of each open question,
+  and your agents' names and states. Never a chat. It asks when a notification
+  or a silent signal arrives, after you answer, when you open the app or tap
+  Refresh, and in the background check above. It also tells that server that
+  this phone has a widget, so that the server sends the silent signal. On the
+  server's page you can set a phone to numbers only.
+- **When you send a task from the widget's "New task":** the text you typed, and
+  a signature made after you confirm with your fingerprint, face or PIN.
 - **Audio, only when you dictate.** See "Microphone" below.
 - **Files, only the ones you pick.** When a muster page asks for a file, the
   system file picker opens; only the files you choose are given to the page,
@@ -114,6 +124,10 @@ and device-to-device transfer**, and is deleted when you uninstall the app.
 - **A picture of each server's home page** (so the app opens instantly): kept
   at most 24 hours, deleted when you are signed out, unpair or remove the
   server, and never shown on the lock screen.
+- **The last summary each home screen widget shows**, encrypted with that key:
+  deleted when you unpair, remove the server or remove the widget. The widget
+  itself is on your home screen, where anyone who sees it can read it; it is not
+  offered for the lock screen.
 - **Each server's public name and logo.**
 - **Whether the app has already asked for the microphone.**
 

@@ -81,5 +81,7 @@ class DraftShowTest {
     @Test
     fun thisBuildAdvertisesDraftMedia() {
         assertEquals(listOf("draft_media"), PushCapabilities.ADVERTISED)
+        assertEquals(listOf("draft_media"), PushCapabilities.advertised(widgetPlaced = false))
+        assertEquals(listOf("draft_media", "status-v1"), PushCapabilities.advertised(widgetPlaced = true))
     }
 }

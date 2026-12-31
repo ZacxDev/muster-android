@@ -20,7 +20,11 @@ import dev.zacx.muster.core.model.PayloadV2Parser
 class PushHandler(private val sink: NotificationSink) {
 
     /** [DROPPED_UNKNOWN_TENANT]: the push came in on a UnifiedPush instance no tenant owns ([TenantPushRouter]). */
-    enum class Outcome { DROPPED_UNDECRYPTED, DROPPED_UNKNOWN_TENANT, DROPPED_UNPAIRED, REJECTED, PROBE, SHOWN, WITHDRAWN }
+    enum class Outcome { DROPPED_UNDECRYPTED, DROPPED_UNKNOWN_TENANT, DROPPED_UNPAIRED, REJECTED, PROBE, STATUS, SHOWN, WITHDRAWN;
+
+        /** It decrypted, and is from a server this phone is paired with: only then may it cause a read. */
+        val trusted: Boolean get() = this != DROPPED_UNDECRYPTED && this != DROPPED_UNKNOWN_TENANT && this != DROPPED_UNPAIRED
+    }
 
     /**
      * [canSign]: this pairing has a step-up key. A read-only phone shows an
@@ -34,6 +38,8 @@ class PushHandler(private val sink: NotificationSink) {
         return when (val p = PayloadV2Parser.parse(content)) {
             is Push.Rejected -> Outcome.REJECTED
             Push.Probe -> Outcome.PROBE
+            // The sink is never touched: the silent signal draws nothing.
+            Push.Status -> Outcome.STATUS
             is Push.Withdraw -> { sink.withdraw(p.tag); Outcome.WITHDRAWN }
             is Push.Show -> {
                 // A tap never opens an upload, gate open or closed (AttachmentGate.isUploadRoute).

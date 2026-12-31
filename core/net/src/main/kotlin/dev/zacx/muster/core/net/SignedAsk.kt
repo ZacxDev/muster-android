@@ -6,15 +6,16 @@ import dev.zacx.muster.core.model.ShownDraft
 import java.util.Base64
 
 /**
- * One tapped signed action: an ask's, or a connector request's Approve or
- * Deny. [answer] is the exact text an answer sends; null for a dismiss and a
- * connector decision, which carry none. [shown] is what the phone drew of an
+ * One tapped signed action: an ask's, a connector request's Approve or
+ * Deny, or a message to the chief. [answer] is the exact text an answer (or
+ * a message) sends; null for a dismiss and a connector decision, which carry none. [shown] is what the phone drew of an
  * officer's draft, sent and signed with an answer to that draft's card.
  */
 data class AskRequest(val action: ActionId, val target: String, val answer: String?, val shown: ShownDraft? = null) {
     init {
         require(action in SIGNED) { "not a signed action muster routes" }
-        require((action == ActionId.ASK_ANSWER) == (answer != null)) { "an answer carries its text; a dismiss or a decision none" }
+        require((action in WITH_TEXT) == (answer != null)) { "an answer or a message carries its text; a dismiss or a decision none" }
+        require(action != ActionId.CHIEF_MESSAGE || target == ActionId.CHIEF_TARGET) { "a message to the chief names the chief" }
         require(shown == null || action == ActionId.ASK_ANSWER) { "only an answer carries what the phone drew" }
     }
 
@@ -22,8 +23,16 @@ data class AskRequest(val action: ActionId, val target: String, val answer: Stri
     val isConnector: Boolean get() = action == ActionId.CONNECTOR_APPROVE || action == ActionId.CONNECTOR_DENY
 
     companion object {
-        /** The signed actions muster routes: an ask's two, and a connector request's two. */
-        val SIGNED = setOf(ActionId.ASK_ANSWER, ActionId.ASK_DISMISS, ActionId.CONNECTOR_APPROVE, ActionId.CONNECTOR_DENY)
+        /** The signed actions muster routes: an ask's two, a connector request's two, and a message to the chief. */
+        val SIGNED = setOf(
+            ActionId.ASK_ANSWER, ActionId.ASK_DISMISS, ActionId.CONNECTOR_APPROVE, ActionId.CONNECTOR_DENY, ActionId.CHIEF_MESSAGE,
+        )
+
+        /** The ones that carry a text, which the signature covers by its hash. */
+        val WITH_TEXT = setOf(ActionId.ASK_ANSWER, ActionId.CHIEF_MESSAGE)
+
+        /** The longest message to the chief muster takes, in characters (code points). */
+        const val MAX_MESSAGE = 4000
     }
 
     /**
@@ -60,20 +69,20 @@ class SignedAsk(private val api: DeviceApi, private val token: String) {
         return when (val r = api.challenge(token, req.action, req.target, hash)) {
             is DeviceApi.Result.Ok -> {
                 val c = r.value
-                if (!NONCE.matches(c.nonce)) return Prepared.Refused(AskOutcome.Failed(BUG))
+                if (!NONCE.matches(c.nonce)) return Prepared.Refused(bug(req))
                 val ours = DeviceActionMessage.build(c.nonce, req.action, req.target, hash)
                 // muster rebuilds the message from its stored challenge; a
                 // different one here means the two disagree on what is signed.
-                if (c.message != ours) return Prepared.Refused(AskOutcome.Failed(BUG))
+                if (c.message != ours) return Prepared.Refused(bug(req))
                 Prepared.Ready(c.nonce, ours.toByteArray(Charsets.UTF_8), c.confirms?.takeIf { it.isNotBlank() })
             }
-            else -> Prepared.Refused(outcomeOf(r, req.isConnector))
+            else -> Prepared.Refused(outcomeOf(r, req))
         }
     }
 
     fun send(req: AskRequest, nonce: String, signatureDer: ByteArray): AskOutcome {
         val sig = Base64.getEncoder().encodeToString(signatureDer)
-        return outcomeOf(api.askAction(token, req.action, req.target, nonce, sig, req.answer, req.shown), req.isConnector)
+        return outcomeOf(api.askAction(token, req.action, req.target, nonce, sig, req.answer, req.shown), req)
     }
 
     companion object {
@@ -91,6 +100,25 @@ class SignedAsk(private val api: DeviceApi, private val token: String) {
         /** A connector request's own [AskOutcome.Gone] sentences. */
         const val REQUEST_NOT_FOUND = "This connector request is no longer there."
         const val REQUEST_DECIDED = "This connector request was already decided."
+
+        /** A message to the chief has no question to open and no button to tap again. */
+        const val CHIEF_BUG = "Not sent: muster's confirmation did not match this message. Send it from the chat."
+        const val CHIEF_NOT_FOUND = "Not sent: you have no chief to send this to."
+        const val CHIEF_NOT_RUNNING = "Not sent: your chief is not running right now. Try again in a moment."
+        const val CHIEF_TEXT = "Not sent: a message is 1 to 4000 characters."
+
+        private fun outcomeOf(r: DeviceApi.Result<*>, req: AskRequest): AskOutcome {
+            if (req.action == ActionId.CHIEF_MESSAGE && r is DeviceApi.Result.Failed) {
+                when (r.code) {
+                    "no_chief", "not_found" -> return AskOutcome.Failed(CHIEF_NOT_FOUND)
+                    "chief_not_running" -> return AskOutcome.Failed(CHIEF_NOT_RUNNING)
+                    "invalid_text" -> return AskOutcome.Failed(CHIEF_TEXT)
+                }
+            }
+            return outcomeOf(r, req.isConnector)
+        }
+
+        private fun bug(req: AskRequest) = AskOutcome.Failed(if (req.action == ActionId.CHIEF_MESSAGE) CHIEF_BUG else BUG)
 
         /**
          * muster's refusal table (docs/design/android.md, "The signed ask

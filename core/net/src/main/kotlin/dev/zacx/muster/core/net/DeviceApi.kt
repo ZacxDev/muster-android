@@ -179,7 +179,10 @@ class DeviceApi(
         val push: Boolean = false,
         val actions: Boolean = false,
         val bubbles: Boolean = false,
+        /** It serves the summary ([state]). */
         val state: Boolean = false,
+        /** It takes a signed message to the chief ([ActionId.CHIEF_MESSAGE]). */
+        @SerialName("chief_message") val chiefMessage: Boolean = false,
     )
 
     sealed interface Result<out T> {
@@ -247,6 +250,57 @@ class DeviceApi(
         }
     }
 
+    // --- the summary ------------------------------------------------------------
+
+    /** The answer to one read of the summary. */
+    sealed interface StateResult {
+        /** The body as sent (PhoneSummaryParser reads it), and the ETag to send next time. */
+        data class Fresh(val body: String, val etag: String?) : StateResult
+
+        /** 304: what the phone holds under the ETag it sent is still right. */
+        data object Unchanged : StateResult
+
+        /** 404: a muster without the route. */
+        data object NotServed : StateResult
+
+        /** muster ended this pairing. */
+        data object Revoked : StateResult
+
+        data class Failed(val status: Int, val message: String) : StateResult
+    }
+
+    /**
+     * `GET /api/device/state`: the short summary the home screen widget draws,
+     * under this phone's owner. Read only. [etag] is the one the last body
+     * came with. A body over [MAX_STATE] bytes is a failure, never cut.
+     */
+    fun state(token: String, etag: String?): StateResult {
+        require(CredentialShape.ok(token)) { "not a device credential" }
+        val req = Request.Builder().url(url("api/device/state")).get().header("Authorization", "Bearer $token")
+            .apply { if (etag != null) header("If-None-Match", etag) }.build()
+        return try {
+            http.newCall(req).execute().use { r ->
+                if (r.code == 304) {
+                    return@use if (etag != null) StateResult.Unchanged else StateResult.Failed(304, "muster answered 304 to no question")
+                }
+                val src = r.body.source()
+                val buf = okio.Buffer()
+                while (buf.size <= MAX_STATE && src.read(buf, 8192) != -1L) Unit
+                if (buf.size > MAX_STATE) return@use StateResult.Failed(r.code, "muster's answer is too large")
+                val text = buf.readUtf8()
+                when {
+                    r.code == 200 -> StateResult.Fresh(text, r.header("ETag")?.takeIf { it.length <= 200 })
+                    // Only muster's own refusal ends the pairing (see [answer]).
+                    r.code == 401 && errorOf(text) == DEVICE_TOKEN_REFUSAL -> StateResult.Revoked
+                    r.code == 404 -> StateResult.NotServed
+                    else -> StateResult.Failed(r.code, "muster answered ${r.code}")
+                }
+            }
+        } catch (e: IOException) {
+            StateResult.Failed(0, "muster could not be reached")
+        }
+    }
+
     /** Unpairs this phone: muster deletes the device row and its push registration. */
     fun unpair(token: String): Result<Unit> =
         call(token, Request.Builder().url(url("api/device")).delete()) { }
@@ -295,7 +349,14 @@ class DeviceApi(
     )
 
     @Serializable
-    private data class ActionRequest(val nonce: String, val signature: String, val answer: String? = null, val shown: Shown? = null)
+    private data class ActionRequest(
+        val nonce: String,
+        val signature: String,
+        val answer: String? = null,
+        val shown: Shown? = null,
+        /** A message to the chief: its exact text, which the signature covers. */
+        val text: String? = null,
+    )
 
     /**
      * The signed action (an ask's, or a connector request's Approve or
@@ -313,9 +374,13 @@ class DeviceApi(
         shown: ShownDraft? = null,
     ): Result<Unit> {
         requireSignedAsk(action, target)
-        require((action == ActionId.ASK_ANSWER) == (answer != null)) { "an answer carries its text; a dismiss or a decision none" }
-        require(shown == null || answer != null) { "only an answer carries what the phone drew" }
-        val req = ActionRequest(nonce, signature, answer, shown?.let { Shown(it.bodySha256, it.mediaSha256) })
+        require((action in AskRequest.WITH_TEXT) == (answer != null)) { "an answer or a message carries its text; a dismiss or a decision none" }
+        require(shown == null || action == ActionId.ASK_ANSWER) { "only an answer carries what the phone drew" }
+        val req = if (action == ActionId.CHIEF_MESSAGE) {
+            ActionRequest(nonce, signature, text = answer)
+        } else {
+            ActionRequest(nonce, signature, answer, shown?.let { Shown(it.bodySha256, it.mediaSha256) })
+        }
         val body = json.encodeToString(ActionRequest.serializer(), req)
         val path = action.route.removePrefix("/").replace("{id}", target)
         return call(token, Request.Builder().url(url(path)).post(body.toRequestBody(JSON))) { }
@@ -384,7 +449,11 @@ class DeviceApi(
 
     private fun requireSignedAsk(action: ActionId, target: String) {
         require(action in AskRequest.SIGNED) { "muster routes only the ask's and the connector request's signed actions" }
-        require(ASK_TARGET.matches(target)) { "an ask's or a request's id: decimal, no leading zeros" }
+        if (action == ActionId.CHIEF_MESSAGE) {
+            require(target == ActionId.CHIEF_TARGET) { "a message to the chief names the chief" }
+        } else {
+            require(ASK_TARGET.matches(target)) { "an ask's or a request's id: decimal, no leading zeros" }
+        }
     }
 
     private fun <T> call(token: String, b: Request.Builder, parse: (String) -> T): Result<T> {
@@ -431,6 +500,9 @@ class DeviceApi(
 
         /** More advertised origins than this are not read (the shell keeps at most 8). */
         private const val MAX_ADVERTISED = 16
+
+        /** The largest summary read: 10 questions and 30 agents fit many times over. */
+        const val MAX_STATE = 128 * 1024
 
         private val JSON = "application/json".toMediaType()
         private val ASK_TARGET = Regex("^[1-9][0-9]{0,18}$")

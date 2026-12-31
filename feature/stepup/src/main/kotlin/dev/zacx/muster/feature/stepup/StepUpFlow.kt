@@ -62,6 +62,12 @@ internal class StepUpFlow<T, P>(private val io: Io<T, P>) {
         /** [outcome] into [tap]'s notification; with [ifShowing], only when that notification is still showing. */
         fun showOutcome(tap: T, outcome: AskOutcome, ifShowing: Boolean)
 
+        /** [tap]'s prompt succeeded and it is on its way: only a tap that did not come from a notification shows it. */
+        fun sending(tap: T) {}
+
+        /** The user cancelled [tap]'s prompt; a notification is left as it was, anything else may go back to how it was. */
+        fun cancelled(tap: T) {}
+
         /** The "finish the open confirmation first" toast. */
         fun busy()
         fun finish()
@@ -217,7 +223,9 @@ internal class StepUpFlow<T, P>(private val io: Io<T, P>) {
     fun userCancelled(a: Long) {
         if (!current(a, Phase.PROMPTING, "user cancelled")) return
         io.log("attempt $attempt ended in $phase: user-cancelled (notification left as it was)")
+        val t = tap
         end()
+        t?.let { io.cancelled(it) }
         io.finish()
     }
 
@@ -227,6 +235,7 @@ internal class StepUpFlow<T, P>(private val io: Io<T, P>) {
         val t = tap ?: return
         val r = ready ?: return
         move(Phase.SENDING)
+        io.sending(t)
         io.send(a, t, r)
     }
 

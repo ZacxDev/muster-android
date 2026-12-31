@@ -71,9 +71,9 @@ class BackgroundRefreshTest {
     @Test
     fun brandingRunsLastAndNeverChangesTheOutcome() {
         for ((answer, want) in listOf(
-            ConfigResult.NoPush to listOf("config", "prewarm", "branding"),
-            ConfigResult.Revoked to listOf("config", "revoked", "stop", "branding"),
-            ConfigResult.NotPaired to listOf("config", "stop", "branding"),
+            ConfigResult.NoPush to listOf("config", "prewarm", "widgets", "branding"),
+            ConfigResult.Revoked to listOf("config", "revoked", "stop", "widgets", "branding"),
+            ConfigResult.NotPaired to listOf("config", "stop", "widgets", "branding"),
         )) {
             val log = mutableListOf<String>()
             var o: BackgroundRefresh.Outcome? = null
@@ -84,6 +84,8 @@ class BackgroundRefreshTest {
                     onNotPaired = { log += "stop" },
                     prewarm = { log += "prewarm" },
                     branding = { log += "branding"; throw java.io.IOException("a slow, dead server") },
+                    // The widget's reads: after the pairings are known, and as harmless when they fail.
+                    widgets = { log += "widgets"; throw java.io.IOException("no answer") },
                 ).run()
             }
             assertEquals(answer.toString(), want, log)

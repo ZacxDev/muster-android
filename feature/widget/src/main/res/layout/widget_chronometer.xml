@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A running time that counts by itself in the launcher: it costs no update.
+     The colour is a resource, so the launcher resolves it for its own mode. -->
+<Chronometer xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_chronometer"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:importantForAccessibility="no"
+    android:maxLines="1"
+    android:textColor="@color/widget_text_dim"
+    android:textSize="12sp" />

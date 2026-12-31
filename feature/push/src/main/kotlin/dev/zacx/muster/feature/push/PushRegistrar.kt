@@ -56,7 +56,7 @@ object PushHostCheck {
  *   hosts and hands back the VAPID key to register with; a 401 there means
  *   muster ended this pairing, and the phone forgets it.
  * - [onNewEndpoint] runs the push-host check and then `PUT /api/device/push`
- *   with what this app can show ([PushCapabilities.ADVERTISED]), which muster
+ *   with what this app can show ([capabilities]), which muster
  *   accepts only after its own test push to the endpoint got a 2xx.
  * - [onUnregistered] tells muster to drop the registration.
  *
@@ -73,6 +73,8 @@ class PushRegistrar(
      */
     private val onForget: suspend (DeviceRecord) -> Unit = {},
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    /** What this phone advertises for this server now ([PushCapabilities.advertised]). */
+    private val capabilities: suspend () -> List<String> = { PushCapabilities.ADVERTISED },
 ) {
     sealed interface ConfigResult {
         /** Register with the distributor, using this VAPID public key. */
@@ -98,6 +100,9 @@ class PushRegistrar(
                 store.update {
                     it.copy(
                         pushHosts = cfg.push.hosts,
+                        servesState = cfg.features.state,
+                        servesActions = cfg.features.actions,
+                        servesChiefMessage = cfg.features.chiefMessage,
                         pushStatus = if (served) it.pushStatus else PushStatus.SERVER_HAS_NO_PUSH,
                         pushNote = if (served) it.pushNote else "This muster server does not send push notifications.",
                     )
@@ -134,7 +139,7 @@ class PushRegistrar(
             PushHostCheck.Verdict.Ok -> Unit
         }
         set(PushStatus.REGISTERING, null)
-        val reg = DeviceApi.PushRegistration(endpoint, p256dh, auth, PushCapabilities.ADVERTISED)
+        val reg = DeviceApi.PushRegistration(endpoint, p256dh, auth, capabilities())
         return when (val res = withContext(io) { api(origin).putPush(token, reg) }) {
             is DeviceApi.Result.Ok -> {
                 store.update {
@@ -166,8 +171,8 @@ class PushRegistrar(
     }
 
     /**
-     * When the app starts: if muster has another capability set than this
-     * build advertises, `PUT /api/device/push` again with the STORED
+     * When the app starts, and when a widget is added or removed: if muster has
+     * another capability set than this phone advertises now, `PUT /api/device/push` again with the STORED
      * registration and this build's capabilities — for every tenant, the one
      * in view or not, and without waiting for the distributor to hand the
      * endpoint over again. A registration made by an older build stored no
@@ -178,12 +183,13 @@ class PushRegistrar(
         val r = store.read()
         val (origin, token) = r.origin to r.token
         if (origin == null || token == null || r.pushStatus != PushStatus.REGISTERED) return Readvertise.CURRENT
-        if (r.pushCapabilities == PushCapabilities.ADVERTISED) return Readvertise.CURRENT
+        val caps = capabilities()
+        if (r.pushCapabilities == caps) return Readvertise.CURRENT
         val endpoint = r.pushEndpoint
         val p256dh = r.pushP256dh
         val auth = r.pushAuth
         if (endpoint == null || p256dh == null || auth == null) return Readvertise.NEEDS_DISTRIBUTOR
-        val reg = DeviceApi.PushRegistration(endpoint, p256dh, auth, PushCapabilities.ADVERTISED)
+        val reg = DeviceApi.PushRegistration(endpoint, p256dh, auth, caps)
         return when (withContext(io) { api(origin).putPush(token, reg) }) {
             is DeviceApi.Result.Ok -> {
                 store.update { it.copy(pushCapabilities = reg.capabilities) }

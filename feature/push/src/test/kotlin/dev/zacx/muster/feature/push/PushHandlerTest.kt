@@ -50,6 +50,29 @@ class PushHandlerTest {
     }
 
     /**
+     * 🔴 The silent signal draws nothing, whatever else is in it: with a title,
+     * a tag and buttons it is still only a signal. And it is a signal only when
+     * it decrypted and the phone is paired.
+     */
+    @Test
+    fun theStatusSignalNeverDrawsAndNeverWithdraws() {
+        val bare = """{"v":2,"type":"status"}"""
+        val dressed = """{"v":2,"type":"status","id":"41","tag":"attention-ask-41","title":"T","body":"B","url":"/x",""" +
+            """"ask":{"id":41,"options":["a"]},"actions":[{"id":"ask_answer","target":"41","option":0}]}"""
+        for (body in listOf(bare, dressed)) {
+            assertEquals(Outcome.STATUS, handler.handle(body.encodeToByteArray(), true, true, canSign = true))
+            assertEquals(Outcome.DROPPED_UNDECRYPTED, handler.handle(body.encodeToByteArray(), false, true))
+            assertEquals(Outcome.DROPPED_UNPAIRED, handler.handle(body.encodeToByteArray(), true, false))
+        }
+        assertTrue(sink.shown.isEmpty())
+        assertTrue(sink.withdrawn.isEmpty())
+        assertEquals(
+            setOf(Outcome.DROPPED_UNDECRYPTED, Outcome.DROPPED_UNKNOWN_TENANT, Outcome.DROPPED_UNPAIRED),
+            Outcome.entries.filter { !it.trusted }.toSet(),
+        )
+    }
+
+    /**
      * A notification never opens an upload, gate open or closed: muster never
      * sends one, and a notification never needs raw bytes. The tap target is
      * dropped (the tap opens the home page); the notification is still shown.

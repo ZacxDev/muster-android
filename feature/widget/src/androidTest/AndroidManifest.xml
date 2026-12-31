@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The emulator test's home screen (WidgetScreensTest). In no released app. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:supportsRtl="true">
+        <activity
+            android:name=".HomeScreenActivity"
+            android:configChanges="orientation|screenSize|screenLayout|uiMode|fontScale|locale|layoutDirection"
+            android:exported="false"
+            android:theme="@android:style/Theme.DeviceDefault.DayNight.NoActionBar" />
+    </application>
+</manifest>

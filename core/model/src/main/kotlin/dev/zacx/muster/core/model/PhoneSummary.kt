@@ -1,0 +1,150 @@
+package dev.zacx.muster.core.model
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
+import java.time.Instant
+
+/**
+ * The short, read-only summary a paired phone may read (muster
+ * `GET /api/device/state`): counts, the most urgent questions and what state
+ * each agent is in. Never a chat. What the home screen widget draws.
+ */
+data class PhoneSummary(
+    /** When the server made it, by the server's clock. */
+    val asOf: Instant?,
+    /** This phone is set to numbers only: no names and no lines, just counts. */
+    val numbersOnly: Boolean,
+    /** Something could not be read; what is missing is null, never 0. */
+    val partial: Boolean,
+    val counts: Counts,
+    val decisions: List<Decision>,
+    val agents: List<Agent>,
+    val chief: Chief?,
+) {
+    /** 🔴 null is "not known" (a read failed, or the feature is off). It is never drawn as 0. */
+    data class Counts(val needsYou: Int?, val working: Int?, val finished: Int?, val quiet: Int?)
+
+    data class Decision(
+        val id: String,
+        val who: String,
+        val line: String,
+        val since: Instant?,
+        /** A path on this server ([MusterPath]); null opens its home page. */
+        val path: String?,
+        /** The one single-choice question this phone may answer, or null: open it instead. */
+        val answer: Answer?,
+    )
+
+    data class Answer(val ask: Long, val options: List<String>)
+
+    enum class AgentState { WORKING, QUIET, FINISHED }
+
+    data class Agent(val id: String, val name: String, val state: AgentState, val since: Instant?, val path: String?)
+
+    data class Chief(val unread: Int?, val path: String?)
+}
+
+/** What one body of `GET /api/device/state` is. */
+sealed interface ParsedSummary {
+    data class Ok(val summary: PhoneSummary) : ParsedSummary
+
+    /** A `v` this app does not know: the app has to be updated. */
+    data object AppTooOld : ParsedSummary
+
+    /** Not the shape at all. */
+    data object Unreadable : ParsedSummary
+}
+
+/**
+ * Reads the summary. Lenient about what is added (unknown fields and agent
+ * states are ignored), strict about what is shown: a count that is not a
+ * non-negative number is null, a path that is not a muster path (or is an
+ * upload's) is null, and an `answer` that is not exactly what the contract
+ * allows is dropped, so the widget opens the question instead.
+ */
+object PhoneSummaryParser {
+    const val VERSION = 1
+    const val MAX_DECISIONS = 10
+    const val MAX_AGENTS = 30
+    const val MAX_LINE = 140
+    const val MAX_NAME = 100
+    const val MAX_OPTIONS = 4
+    const val MAX_OPTION = 40
+
+    private val json = Json { isLenient = false }
+
+    fun parse(text: String): ParsedSummary {
+        val o = try {
+            json.parseToJsonElement(text) as? JsonObject
+        } catch (e: IllegalArgumentException) {
+            null
+        } ?: return ParsedSummary.Unreadable
+        val v = int(o["v"]) ?: return ParsedSummary.Unreadable
+        if (v != VERSION) return ParsedSummary.AppTooOld
+        val c = o["counts"] as? JsonObject ?: return ParsedSummary.Unreadable
+        val numbers = str(o["detail"]) == "numbers"
+        return ParsedSummary.Ok(
+            PhoneSummary(
+                asOf = time(o["as_of"]),
+                numbersOnly = numbers,
+                partial = (o["partial"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull == true,
+                counts = PhoneSummary.Counts(count(c["needs_you"]), count(c["working"]), count(c["finished"]), count(c["quiet"])),
+                decisions = if (numbers) emptyList() else list(o["decisions"]).mapNotNull(::decision).take(MAX_DECISIONS),
+                agents = if (numbers) emptyList() else list(o["agents"]).mapNotNull(::agent).take(MAX_AGENTS),
+                chief = (o["chief"] as? JsonObject)?.let { PhoneSummary.Chief(count(it["unread"]), path(it["path"])) },
+            ),
+        )
+    }
+
+    private fun decision(e: JsonElement): PhoneSummary.Decision? {
+        val o = e as? JsonObject ?: return null
+        val id = str(o["id"])?.takeIf { it.isNotBlank() } ?: return null
+        val raw = str(o["line"])?.trim().orEmpty()
+        val who = PayloadV2Parser.cut(str(o["who"])?.trim().orEmpty(), MAX_NAME)
+        if (raw.isEmpty() && who.isEmpty()) return null
+        val line = PayloadV2Parser.cut(raw, MAX_LINE)
+        // A line this app had to cut is not the whole question: no buttons under it.
+        val answer = if (raw.isNotEmpty() && line == raw) answer(o["answer"]) else null
+        return PhoneSummary.Decision(id, who, line, time(o["since"]), path(o["path"]), answer)
+    }
+
+    private fun answer(e: JsonElement?): PhoneSummary.Answer? {
+        val o = e as? JsonObject ?: return null
+        val ask = (o["ask"] as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull?.takeIf { it > 0 } ?: return null
+        val raw = list(o["options"])
+        // The exact text is what gets signed and sent: never trimmed, cut or guessed.
+        val options = raw.mapNotNull { x -> str(x)?.takeIf { it.isNotBlank() && it.codePointCount(0, it.length) <= MAX_OPTION } }
+        if (options.isEmpty() || options.size != raw.size || options.size > MAX_OPTIONS || options.toSet().size != options.size) return null
+        return PhoneSummary.Answer(ask, options)
+    }
+
+    private fun agent(e: JsonElement): PhoneSummary.Agent? {
+        val o = e as? JsonObject ?: return null
+        val name = str(o["name"])?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val state = when (str(o["state"])) {
+            "working" -> PhoneSummary.AgentState.WORKING
+            "quiet" -> PhoneSummary.AgentState.QUIET
+            "finished" -> PhoneSummary.AgentState.FINISHED
+            else -> return null
+        }
+        return PhoneSummary.Agent(str(o["id"]).orEmpty(), PayloadV2Parser.cut(name, MAX_NAME), state, time(o["since"]), path(o["path"]))
+    }
+
+    private fun path(e: JsonElement?): String? = MusterPath.parse(str(e))?.takeIf { !AttachmentGate.isUploadRoute(it) }
+
+    private fun count(e: JsonElement?): Int? = int(e)?.takeIf { it >= 0 }
+
+    private fun int(e: JsonElement?): Int? = (e as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull
+
+    private fun str(e: JsonElement?): String? = (e as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+    private fun list(e: JsonElement?): List<JsonElement> = e as? JsonArray ?: emptyList()
+
+    private fun time(e: JsonElement?): Instant? = str(e)?.let { runCatching { Instant.parse(it) }.getOrNull() }
+}

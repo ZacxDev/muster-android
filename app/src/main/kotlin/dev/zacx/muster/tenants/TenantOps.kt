@@ -34,6 +34,8 @@ class TenantOps(
     private val dropNotifications: (TenantRecord) -> Unit,
     private val local: ShellLocalState,
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    /** A tenant's pairing ended here: what the widget read under it goes. */
+    private val onEnded: suspend (id: String) -> Unit = {},
 ) {
     /** Adds the server at [origin] (normalised by OriginPolicy), unpaired and current. */
     suspend fun add(origin: String): TenantRepository.AddResult = repo.add(origin, multiProfile())
@@ -71,6 +73,7 @@ class TenantOps(
      */
     suspend fun remove(id: String): TenantRecord? {
         val t = repo.remove(id) ?: return null
+        runCatching { onEnded(id) }
         val token = t.device.token
         if (token != null) withContext(io) { runCatching { api(t.origin).unpair(token) } }
         runCatching { unregisterPush(t.pushInstance) }
@@ -104,6 +107,7 @@ class TenantOps(
         runCatching { unregisterPush(t.pushInstance) }
         t.device.keyAlias?.let { a -> withContext(io) { runCatching { deleteKey(a) } } }
         repo.updateDevice(id) { it.unpaired() }
+        runCatching { onEnded(id) }
         local.forget(cancelRefresh = repo.read().all.none { it.device.paired })
     }
 }

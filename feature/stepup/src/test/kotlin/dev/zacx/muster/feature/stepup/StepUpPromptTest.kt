@@ -33,6 +33,13 @@ class PairedHostApp : Application(), StepUpHost {
     val asked = mutableListOf<String>()
     val outcomes = mutableListOf<Shown>()
 
+    /** What a tap from the widget or the New task screen was told, in order. */
+    val steps = mutableListOf<Triple<String, String, StepUpStep>>()
+
+    override fun inAppStep(tenant: String, key: String, step: StepUpStep) {
+        steps += Triple(tenant, key, step)
+    }
+
     override suspend fun stepUpPairing(tenant: String): StepUpHost.Pairing? {
         asked += tenant
         return if (tenant == "t1") StepUpHost.Pairing("https://a.example.test", "mdv_" + "T".repeat(43), "muster-stepup-t1", keyTakesPin = false) else null
@@ -93,6 +100,7 @@ class StepUpPromptTest {
         StepUpActivity.seams = seams
         app.asked.clear()
         app.outcomes.clear()
+        app.steps.clear()
     }
 
     @After
@@ -135,6 +143,67 @@ class StepUpPromptTest {
         assertEquals(listOf(Shown("t1", "attention-ask-41", AskOutcome.Done, false)), app.outcomes)
         assertTrue(c.get().isFinishing)
         assertEquals(listOf("t1"), app.asked)
+    }
+
+    private val inApp = AskRequest(ActionId.ASK_ANSWER, "41", "ship it")
+
+    private fun openInApp(key: String = "widget-ask:41", r: AskRequest = inApp): ActivityController<StepUpActivity> {
+        val i = StepUpActivity.inAppIntent(app, "t1", key, "Which one?", "/asks/41", r)
+        return Robolectric.buildActivity(StepUpActivity::class.java, i).setup().also { await { seams.prompts.isNotEmpty() } }
+    }
+
+    /**
+     * 🔴 A widget's answer goes through the very same prompt: nothing is sent
+     * before it succeeded, and its end is told to the widget, never drawn as a
+     * notification.
+     */
+    @Test
+    fun anAnswerFromTheWidgetPromptsFirstAndReportsBackToTheWidget() {
+        val c = openInApp()
+        assertEquals(emptyList<Any>(), seams.sent)
+        assertEquals(emptyList<Any>(), app.steps)
+        val (sig, result) = seams.prompts.single()
+        result.succeeded(sig)
+        await { app.steps.size == 2 }
+        assertEquals(inApp, seams.sent.single().first)
+        assertEquals(
+            listOf(Triple("t1", "widget-ask:41", StepUpStep.Sending), Triple("t1", "widget-ask:41", StepUpStep.Ended(AskOutcome.Done))),
+            app.steps.toList(),
+        )
+        assertEquals(emptyList<Shown>(), app.outcomes)
+        assertTrue(c.get().isFinishing)
+    }
+
+    @Test
+    fun aCancelledPromptAndARefusedSecondTapAreToldToTheirOwnCaller() {
+        val c = openInApp()
+        c.newIntent(StepUpActivity.inAppIntent(app, "t1", "chief:x", "New task", null, AskRequest(ActionId.CHIEF_MESSAGE, "chief", "do it")))
+        ShadowLooper.idleMainLooper()
+        assertEquals(listOf(Triple("t1", "chief:x", StepUpStep.Cancelled)), app.steps.toList())
+        seams.prompts.single().second.error(BiometricPrompt.ERROR_USER_CANCELED, "Cancelled")
+        ShadowLooper.idleMainLooper()
+        assertEquals(Triple("t1", "widget-ask:41", StepUpStep.Cancelled), app.steps.last())
+        assertEquals(emptyList<Any>(), seams.sent)
+        assertEquals(emptyList<Shown>(), app.outcomes)
+    }
+
+    /** The prompt for a message to the chief shows the message itself. */
+    @Test
+    fun theMessagePromptShowsTheMessage() {
+        val r = AskRequest(ActionId.CHIEF_MESSAGE, "chief", "do it")
+        assertEquals("Send this to your chief?", StepUpActivity.promptTitle(r))
+        assertEquals("do it", StepUpActivity.promptDescription(r))
+        val long = StepUpActivity.promptDescription(AskRequest(ActionId.CHIEF_MESSAGE, "chief", "x".repeat(1500)))
+        assertEquals("x".repeat(1000) + StepUpActivity.MESSAGE_CUT, long)
+    }
+
+    /** What is sent is in the intent's data: two answers, or two servers, never share a PendingIntent. */
+    @Test
+    fun noTwoInAppIntentsAreTheSameToAndroid() {
+        fun i(t: String, a: String) = StepUpActivity.inAppIntent(app, t, "widget-ask:41", "q", null, AskRequest(ActionId.ASK_ANSWER, "41", a))
+        val all = listOf(i("t1", "Aa"), i("t1", "BB"), i("t2", "Aa")) // "Aa" and "BB" share a hash code
+        for (a in all.indices) for (b in 0 until a) assertFalse(all[a].filterEquals(all[b]))
+        assertTrue(i("t1", "Aa").filterEquals(i("t1", "Aa")))
     }
 
     /** Two attempts, two keys: the second tap is signed by the second attempt's key, never the first's. */

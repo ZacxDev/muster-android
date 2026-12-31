@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_name">muster</string>
+    <string name="widget_description">See what needs you and what your agents are doing. Make it bigger to do more.</string>
+
+    <!-- Counts. A count that is not known is drawn as this mark, never as 0. -->
+    <string name="widget_unknown_mark">–</string>
+    <plurals name="widget_need_you">
+        <item quantity="one">needs you</item>
+        <item quantity="other">need you</item>
+    </plurals>
+    <plurals name="widget_need_you_spoken">
+        <item quantity="one">%1$d needs you</item>
+        <item quantity="other">%1$d need you</item>
+    </plurals>
+    <string name="widget_need_you_unknown">How many need you is not known</string>
+    <string name="widget_working">working</string>
+    <string name="widget_finished">finished</string>
+    <string name="widget_quiet">quiet</string>
+    <string name="widget_count_named">%1$d %2$s</string>
+    <string name="widget_count_unknown">%1$s: not known</string>
+    <string name="widget_join">%1$s · %2$s</string>
+
+    <!-- Nothing waiting: only when the server said so just now. -->
+    <string name="widget_clear">Nothing needs you</string>
+    <string name="widget_was_clear">Nothing needed you at %1$s</string>
+    <!-- The same on one or two short lines. -->
+    <string name="widget_clear_short">All clear</string>
+    <string name="widget_was_clear_short">All clear at %1$s</string>
+    <string name="widget_unknown">Can\'t tell if anything needs you</string>
+    <string name="widget_see_them">Open muster to see them.</string>
+
+    <!-- One question. -->
+    <string name="widget_position">%1$d of %2$d</string>
+    <string name="widget_waiting">waiting %1$s</string>
+    <string name="widget_open_question">Open</string>
+    <string name="widget_sending">Sending…</string>
+    <string name="widget_sent">Sent</string>
+    <string name="widget_answer_spoken">Answer: %1$s</string>
+    <string name="widget_send_unknown">The answer may not have been sent. Open the question to check.</string>
+
+    <!-- How long. -->
+    <string name="widget_now">now</string>
+    <string name="widget_minutes">%1$d min</string>
+    <string name="widget_hours">%1$d h</string>
+    <string name="widget_days">%1$d d</string>
+    <string name="widget_since">since %1$s</string>
+
+    <!-- When it was read. -->
+    <string name="widget_updated">Updated %1$s</string>
+    <string name="widget_updating">Updating…</string>
+    <string name="widget_unreachable_since">Can\'t reach muster · %1$s</string>
+    <string name="widget_partial">Some of this could not be read.</string>
+    <string name="widget_refresh">Refresh</string>
+
+    <!-- The large sizes. -->
+    <string name="widget_quiet_mark">%1$s · quiet for a while</string>
+    <string name="widget_agent_spoken">%1$s, %2$s</string>
+    <string name="widget_agent_spoken_since">%1$s, %2$s since %3$s</string>
+    <string name="widget_more">See all agents</string>
+    <string name="widget_no_agents">No agents are working.</string>
+    <string name="widget_chief">Chief</string>
+    <string name="widget_chief_new">Chief · %1$d new</string>
+    <string name="widget_new_task">New task</string>
+    <string name="widget_numbers_only">This phone shows numbers only.</string>
+    <string name="widget_change">Change</string>
+
+    <!-- Nothing to draw yet, and why. Each says what a tap does. -->
+    <string name="widget_loading">Loading…</string>
+    <string name="widget_no_server">Open muster to add your server.</string>
+    <string name="widget_choose_server">Tap to choose a server.</string>
+    <string name="widget_unpaired">This phone isn\'t paired. Tap to open muster.</string>
+    <string name="widget_unreachable">Can\'t reach muster. Tap to try again.</string>
+    <string name="widget_server_too_old">Your muster server needs an update for this widget.</string>
+    <string name="widget_app_too_old">Update the app to see this.</string>
+    <string name="widget_error">The widget could not be drawn. Open muster.</string>
+
+    <!-- Choosing the server. -->
+    <string name="widget_config_title">Which server should this widget show?</string>
+    <string name="widget_config_not_paired">Not paired on this phone yet</string>
+
+    <!-- New task. -->
+    <string name="new_task_title">New task</string>
+    <string name="new_task_to">For your chief at %1$s</string>
+    <string name="new_task_hint">What should be done?</string>
+    <string name="new_task_send">Send</string>
+    <string name="new_task_cancel">Cancel</string>
+    <string name="new_task_sent">Sent to your chief.</string>
+    <string name="new_task_too_long">Too long: %1$d of %2$d characters.</string>
+    <string name="new_task_unavailable">This phone can\'t send a task here. Open muster to do it.</string>
+    <string name="new_task_unknown">It may not have been sent. Check the chat with your chief before you send it again.</string>
+    <string name="new_task_prompt">New task</string>
+</resources>

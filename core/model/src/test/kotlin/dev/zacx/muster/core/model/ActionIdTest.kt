@@ -23,6 +23,7 @@ class ActionIdTest {
             "agent_send" to "/api/device/actions/agents/{name}/send",
             "connector_approve" to "/api/device/actions/connectors/requests/{id}/approve",
             "connector_deny" to "/api/device/actions/connectors/requests/{id}/deny",
+            "chief_message" to "/api/device/chief/message",
         )
         // A list, not a map: a duplicated wire id cannot collapse away.
         assertEquals(expected, ActionId.entries.map { it.wire to it.route })
