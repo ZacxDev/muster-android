@@ -34,6 +34,10 @@ for s in window_animation_scale transition_animation_scale animator_duration_sca
   adb shell settings put global "$s" 0
 done
 
+# The emulator's own launcher may freeze on a busy runner, and its "isn't
+# responding" box would lie over what is photographed and read here.
+adb shell settings put global hide_error_dialogs 1
+
 failed=0
 for look in "$@"; do
   night=no font=1.0 locale=en-US
