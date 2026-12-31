@@ -33,7 +33,8 @@ class MusterPushService : PushService() {
         Log.i(TAG, "push: $outcome")
         // Anything muster sends may have changed what the widget shows; the
         // silent `status` is sent for nothing else. Never an undecrypted one.
-        if (outcome.trusted) tenants.forInstance(instance)?.let { app.widgets.onPush(it.id, tenants) }
+        // Whatever goes wrong here, the notification above is already drawn.
+        if (outcome.trusted) runCatching { tenants.forInstance(instance)?.let { app.widgets.onPush(it.id, tenants) } }
         // A notification the user may tap: start Chromium now, in this
         // already-running process, so the tap opens a warm shell.
         if (outcome == PushHandler.Outcome.SHOWN) WebViewPrewarm.start(applicationContext)

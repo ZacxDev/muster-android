@@ -24,13 +24,14 @@
 
         <!-- Which server a widget shows. Exported: some launchers start it
              themselves. It only binds a widget of THIS app to one of this
-             phone's own servers, and only when the person picks it. -->
+             phone's own servers, and only when the person picks it.
+             Translucent: with one server it closes at once, and must not flash. -->
         <activity
             android:name=".WidgetConfigActivity"
             android:excludeFromRecents="true"
             android:exported="true"
             android:taskAffinity=""
-            android:theme="@android:style/Theme.Material.NoActionBar">
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
             </intent-filter>

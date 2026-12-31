@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -62,6 +63,7 @@ class NewTaskActivity : ComponentActivity() {
     private var problem by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge() // the bars' icons follow light or dark, as WidgetTheme does
         super.onCreate(savedInstanceState)
         val center = WidgetCenter.from(this)
         val tenant = intent.getStringExtra(EXTRA_TENANT)
