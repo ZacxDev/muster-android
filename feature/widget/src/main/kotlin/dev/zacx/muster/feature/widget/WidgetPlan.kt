@@ -8,7 +8,6 @@ import android.text.TextPaint
 import android.util.TypedValue
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import dev.zacx.muster.core.model.PhoneSummary
 import kotlin.math.ceil
 
 /** How tall text is on this phone, at its font size setting. All in dp. */
@@ -48,13 +47,23 @@ class AndroidTextFit(context: Context) : TextFit {
     }
 }
 
-/** Text sizes, sp, and the fixed measures, dp. */
+/**
+ * Text sizes, sp, and the fixed measures, dp. muster's own: its type scale is
+ * Tailwind's (text-sm 14, text-xs 12, and text-[11px] in a badge), its spacing
+ * steps of 4, its least target 44 (Android asks for 48).
+ */
 internal object Sizes {
     const val BIG = 34f
     const val NUMBER = 26f
+
+    /** text-sm: a row's title, a question, a button. */
     const val BODY = 14f
-    const val BUTTON = 13f
+
+    /** text-xs: what stands under a title. */
     const val SMALL = 12f
+
+    /** text-[11px]: a count (internal/ui/nav_tabs.go, navTabCount), and a tab's name where 12 is too wide. */
+    const val BADGE = 11f
 
     const val PAD = 12f
 
@@ -71,7 +80,26 @@ internal object Sizes {
 
     /** The least a list is worth showing: one row and a piece of the next. */
     const val MIN_LIST = 72f
-    const val COLUMN_GAP = 12f
+
+    /** An icon: h-5 w-5. */
+    const val ICON = 20f
+
+    /** Left and right of the row of tabs, and the line under it. */
+    const val BAR_PAD = 4f
+    const val RULE = 1f
+
+    /** More room over the icons than under the names: a launcher rounds the corners they stand between. */
+    const val BAR_TOP = 4f
+
+    /** Free under everything in a widget with tabs: the card's round corners. */
+    const val BOTTOM = 4f
+
+    /** Inside a card, and from the widget's edge to it. */
+    const val PANEL_PAD = 10f
+    const val PANEL_MARGIN = 8f
+
+    /** A line of the overview is no higher than this, however much room there is. */
+    const val LINE_MOST = 64f
 }
 
 /** What fits, worked out before anything is drawn. Every shape has room for the time set aside first: none is ever drawn without it. */
@@ -91,19 +119,32 @@ internal data class WidgetPlan(
     val waited: Boolean = false,
     /** Lines of "5 working", "3 finished" under a small widget's question. */
     val countLines: Int = 0,
-    /** Agents in one line each, where there is room but no list. */
-    val glimpse: Int = 0,
-    /** The numbers of working and finished drawn large, where there are no names to show. */
-    val numbers: Boolean = false,
     /** How far the text had to give way: 0 as designed, then smaller. */
     val level: Int = 0,
     val note: Note = Note.NONE,
     val noteLines: Int = 0,
     /** The height the list has, dp. */
     val list: Float = 0f,
+    /** The row of tabs: its height, and the size of their names, sp; 0: icons alone. */
+    val bar: Float = 0f,
+    val label: Float = 0f,
+    /** The height of the heading over a tab's rows; 0: no room for one, and the time stands under them. */
+    val head: Float = 0f,
+    /** What is left for the tab itself, dp. */
+    val body: Float = 0f,
+    /** Rows say a second thing under the first. */
+    val twoLine: Boolean = true,
+    /** The overview as four tiles, two by two. */
+    val grid: Boolean = false,
+    /** The height of one of the overview's four lines; 0: they scroll. */
+    val lineHeight: Float = 0f,
+    /** The overview has room for a New task button of its own. */
+    val newTask: Boolean = false,
+    /** The first question stands over the others with all that can be done about it; else it is one of the rows. */
+    val panel: Boolean = false,
 ) {
-    /** The sizes of the approved design, plus one line for a very low cell. */
-    enum class Shape { LINE, SMALL, SQUARE, STRIP, CARD, LIST, WIDE }
+    /** What is too small for tabs, each with one thing to say, and the one shape that has them. */
+    enum class Shape { LINE, SMALL, SQUARE, STRIP, TABS }
 
     /** What is said of an answer: all of it, or that it was not sent and what to do, for buttons that are there and for none. */
     enum class Note { NONE, FULL, AGAIN, OPEN }
@@ -121,16 +162,21 @@ internal data class WidgetPlan(
         val SMALL = DpSize(110.dp, 84.dp) // 2x1: 130x102
         val SQUARE = DpSize(110.dp, 170.dp) // 2x2: 130x220
         val STRIP = DpSize(240.dp, 84.dp) // 4x1: 276x102
-        val CARD_LOW = DpSize(240.dp, 150.dp) // 4x2 where cells are low
-        val CARD = DpSize(240.dp, 200.dp) // 4x2: 276x220
+        val CARD_LOW = DpSize(240.dp, 150.dp) // 4x2 where cells are low: the smallest with tabs
+        val CARD = DpSize(240.dp, 200.dp) // 4x2: 276x220, and 375x208 on a Galaxy S21
         val LIST = DpSize(240.dp, 300.dp) // 4x3: 276x338
-        val TALL = DpSize(240.dp, 430.dp) // 4x4: 276x456, and every taller one
-        val WIDE = DpSize(480.dp, 300.dp) // a tablet, an unfolded phone
+        val TALL = DpSize(240.dp, 430.dp) // 4x4: 276x456 (375x439), and every taller one
 
-        val SIZES = setOf(LINE, SMALL, SQUARE, STRIP, CARD_LOW, CARD, LIST, TALL, WIDE)
+        val SIZES = setOf(LINE, SMALL, SQUARE, STRIP, CARD_LOW, CARD, LIST, TALL)
 
         /** Kept free at the bottom of a real size, dp. A list gets it back: it is where the list ends that must be right. */
         private const val RESERVE = 6f
+
+        /** An icon over a name at normal text, dp. */
+        private const val NORMAL_BAR = 38f
+
+        /** The row of tabs is this much higher where there is a heading too, dp. */
+        private const val BAR_MORE = 4f
 
         /** From this height on a widget says more about its questions, not only about more of them. */
         private const val TALL_FROM = 400f
@@ -142,9 +188,7 @@ internal data class WidgetPlan(
                 h < 80 -> Shape.LINE
                 w < 230 -> if (h < 160) Shape.SMALL else Shape.SQUARE
                 h < 140 -> Shape.STRIP
-                h < 290 -> Shape.CARD
-                w < 470 -> Shape.LIST
-                else -> Shape.WIDE
+                else -> Shape.TABS
             }
         }
 
@@ -181,9 +225,7 @@ internal data class WidgetPlan(
                 Shape.SMALL -> WidgetPlan(shape, level = if (h - fit.line(Sizes.SMALL) >= fit.line(Sizes.BODY)) 0 else 1)
                 Shape.STRIP -> strip(shape, h, fit)
                 Shape.SQUARE -> square(shape, w, h, view, fit, words)
-                Shape.CARD -> card(shape, w, h, view, fit, words, tall = false)
-                Shape.LIST -> card(shape, w, h, view, fit, words, tall = size.height.value >= TALL_FROM).let { it.copy(list = it.list + reserve) }
-                Shape.WIDE -> card(shape, (w - Sizes.COLUMN_GAP) / 2, h, view, fit, words, tall = true).let { it.copy(list = it.list + reserve) }
+                Shape.TABS -> tabs(size.width.value, h, view, fit, words).let { it.copy(list = it.list + reserve) }
             }.copy(size = size)
         }
 
@@ -191,6 +233,7 @@ internal data class WidgetPlan(
         internal fun padding(shape: Shape): Float = when (shape) {
             Shape.LINE -> Sizes.PAD_LINE
             Shape.SMALL, Shape.STRIP -> Sizes.PAD_LOW
+            Shape.TABS -> 0f // the row of tabs goes from edge to edge
             else -> Sizes.PAD
         }
 
@@ -230,44 +273,80 @@ internal data class WidgetPlan(
             else -> fit.block(fit.lines(words.headline(v), Sizes.BODY, w, bold = true).coerceAtMost(2), Sizes.BODY)
         }
 
+        /** A row of a list: its title and the line under it, or the title alone. */
+        fun row(fit: TextFit, twoLine: Boolean): Float = maxOf(Sizes.TOUCH, fit.line(Sizes.BODY) + if (twoLine) fit.line(Sizes.SMALL) + 12f else 8f)
+
+        /** The row of tabs, the heading or the time, and what the tab that is open has left. */
+        private fun tabs(w: Float, h: Float, v: WidgetView, fit: TextFit, words: WidgetWords): WidgetPlan {
+            val cell = (w - 2 * Sizes.BAR_PAD) / WidgetTab.entries.size
+            val label = listOf(Sizes.SMALL, Sizes.BADGE).firstOrNull { sp -> WidgetTab.entries.all { fit.width(words.tab(it), sp, bold = true) <= cell - 4 } } ?: 0f
+            // With very large text a count is higher than the icon beside it.
+            val content = maxOf(Sizes.ICON, fit.line(Sizes.BADGE) + 2f) + fit.line(maxOf(label, Sizes.BADGE))
+            // Android 11 draws these letters higher than they measure, by more the larger they are: nothing at normal text, and up to 7 dp at the largest.
+            val air = ((content - NORMAL_BAR) * 0.25f).coerceAtLeast(0f)
+            val low = maxOf(Sizes.TOUCH, content + 4f + air) + Sizes.BAR_TOP
+            val head = maxOf(Sizes.TOUCH, fit.line(Sizes.BODY) + fit.line(Sizes.SMALL) + 8f)
+            val full = h - low - BAR_MORE - Sizes.RULE - Sizes.BOTTOM - head >= 3 * row(fit, true)
+            val bar = if (full) low + BAR_MORE else low
+            val over = h - bar - Sizes.RULE - Sizes.BOTTOM
+            val body = over - if (full) head else foot(fit)
+            val base = WidgetPlan(
+                Shape.TABS, bar = bar, label = label, head = if (full) head else 0f, body = body, list = body, twoLine = body >= row(fit, true),
+            )
+            return when (v.tab) {
+                WidgetTab.OVERVIEW -> overview(base, w, v, fit, words)
+                WidgetTab.ASKS -> asks(base, w, v, fit, words, tall = h >= TALL_FROM)
+                else -> base
+            }
+        }
+
+        /** The words' width in one of four tiles, beside its icon. */
+        fun tile(w: Float): Float = (w - 2 * Sizes.PANEL_MARGIN - Sizes.GAP) / 2 - 2 * Sizes.PANEL_PAD - Sizes.ICON - Sizes.GAP
+
+        private fun overview(base: WidgetPlan, w: Float, v: WidgetView, fit: TextFit, words: WidgetWords): WidgetPlan {
+            val two = fit.line(Sizes.BODY) + fit.line(Sizes.SMALL)
+            if (base.head == 0f) {
+                val high = (base.body - 2 * Sizes.GAP) / 2
+                val says = Overview.of(v, words) { fit.width(it, Sizes.BODY, bold = true) <= tile(w) }
+                return base.copy(grid = high >= maxOf(Sizes.TOUCH, two + 10f) && says.all { it.fits })
+            }
+            val each = (base.body - button(fit) - 3 * Sizes.GAP) / 4
+            if (v.canMessage && each >= maxOf(Sizes.TOUCH, two + 14f)) return base.copy(newTask = true, lineHeight = minOf(each, Sizes.LINE_MOST))
+            val high = base.body / 4
+            return base.copy(lineHeight = if (high >= row(fit, false)) minOf(high, Sizes.LINE_MOST) else 0f)
+        }
+
         /**
-         * The question and what can be done about it, and what else there is
-         * room for. 🔴 Answer buttons are drawn only when the WHOLE question
-         * is, and all of its options: nobody answers a question they could not
-         * read. Then, in this order: what became of the last answer, who asks,
-         * why, "Open", and the agents.
+         * The first question on a card of its own, with its answers, over the
+         * others. Where that is too high for the widget (two cells) or there is
+         * nothing to answer it with here, every question is a row, and none
+         * hides the others.
          */
-        private fun card(shape: Shape, w: Float, h: Float, v: WidgetView, fit: TextFit, words: WidgetWords, tall: Boolean): WidgetPlan {
-            val list = shape != Shape.CARD
+        private fun asks(base: WidgetPlan, w: Float, v: WidgetView, fit: TextFit, words: WidgetWords, tall: Boolean): WidgetPlan {
+            if (v.top == null) return base
+            val list = base.head > 0f
+            // Over the card a gap, and under it one to the list. With no list the time stands there, which has its own air.
+            val room = base.body - 2 * Sizes.PANEL_PAD - Sizes.GAP - if (list) Sizes.GAP else 0f
+            val others = (v.summary?.decisions?.size ?: 0) > 1 || v.unlisted > 0
+            val p = card(base, w - 2 * (Sizes.PANEL_MARGIN + Sizes.PANEL_PAD), room, v, fit, words, list && others, tall)
+            return if (p.answers.isNotEmpty() || (list && tall)) p.copy(panel = true) else base
+        }
+
+        /**
+         * The question and what can be done about it, in [h] dp less what the
+         * others need under it ([list]). 🔴 Answer buttons are drawn only when
+         * the WHOLE question is, and all of its options: nobody answers a
+         * question they could not read. Then, in this order: what became of the
+         * last answer, who asks, why, and "Open".
+         */
+        private fun card(base: WidgetPlan, w: Float, h: Float, v: WidgetView, fit: TextFit, words: WidgetWords, list: Boolean, tall: Boolean): WidgetPlan {
             val body = fit.line(Sizes.BODY)
-            val small = fit.line(Sizes.SMALL)
             val button = button(fit) + Sizes.GAP
-            // Under a list: a rule, the time, the buttons. It may not go below a row and a piece of the next.
-            val under = foot(fit) + if (list) button + 1f else 0f
-            val room = h - under
-            val decisions = v.summary?.decisions?.size ?: 0
-            val lists = shape == Shape.LIST || decisions > 1 || v.unlisted > 0 || finished(v) > 0
-            val keep = if (list && lists) minOf(Sizes.MIN_LIST, room / 2) + Sizes.GAP else 0f
-            var left = room - keep
-            val start = left
-            fun done(p: WidgetPlan): WidgetPlan {
-                if (list) return p.copy(list = keep + left - Sizes.GAP)
-                val row = glimpseRow(fit)
-                val n = ((left - Sizes.GAP) / row).toInt().coerceAtLeast(0)
-                val names = v.summary?.agents?.isNotEmpty() == true
-                return if (names) p.copy(glimpse = n) else p.copy(numbers = v.top == null && left - Sizes.GAP >= fit.line(Sizes.NUMBER) + small)
-            }
+            val keep = if (list) minOf(maxOf(Sizes.MIN_LIST, row(fit, base.twoLine)), h / 2) else 0f
+            var left = h - keep
+            fun done(p: WidgetPlan) = p.copy(list = keep + left)
 
-            val top = v.top
-            if (top == null) {
-                left -= headline(v, w, fit, words)
-                val count = v.headline is WidgetView.Headline.Count
-                if (count && v.summary?.numbersOnly != true) left -= small
-                val open = count && left >= button
-                if (open) left -= button
-                return done(WidgetPlan(shape, open = open))
-            }
-
+            val top = v.top!!
             val want = fit.lines(top.line.ifEmpty { top.who }, Sizes.BODY, w).coerceAtLeast(1)
             val rows = if (canAnswer(v)) rows(top.answer!!.options, w, fit) else emptyList()
             val said = v.note?.takeIf { it.ask == top.answer?.ask }
@@ -290,7 +369,7 @@ internal data class WidgetPlan(
                 val asked = fit.block(want, Sizes.BODY) + rows.size * button
                 ways.firstOrNull { asked + tall(it.second) <= left }?.let { (note, n) ->
                     left -= asked + tall(n)
-                    plan = WidgetPlan(shape, questionLines = want, answers = rows, note = note, noteLines = n)
+                    plan = base.copy(questionLines = want, answers = rows, note = note, noteLines = n)
                 }
             }
             if (plan == null) {
@@ -302,7 +381,7 @@ internal data class WidgetPlan(
                 if (open) left -= button
                 val lines = fitting(want, Sizes.BODY, left).coerceAtLeast(1)
                 left -= fit.block(lines, Sizes.BODY)
-                plan = WidgetPlan(shape, questionLines = lines, whole = lines == want, open = open, note = note, noteLines = n)
+                plan = base.copy(questionLines = lines, whole = lines == want, open = open, note = note, noteLines = n)
             }
             var p = plan!!
             if (top.who.isNotEmpty() && top.line.isNotEmpty() && left >= body + Sizes.GAP / 2) {
@@ -312,22 +391,13 @@ internal data class WidgetPlan(
             val why = lines(top.context)
             if (why > 0) {
                 val can = fitting(why, Sizes.SMALL, left - Sizes.GAP / 2)
-                // From 4x4 up as much of it as there is room for; below only the whole of it.
+                // In a tall widget as much of it as there is room for; else only the whole of it.
                 val n = if (why <= can) why else if (tall) can else 0
                 if (n > 0) left -= tall(n)
                 p = p.copy(contextLines = n)
             }
-            if (!list && !p.open && left >= button) {
-                left -= button
-                p = p.copy(open = true)
-            }
             return done(p)
         }
-
-        private fun finished(v: WidgetView) = v.summary?.agents?.count { it.state == PhoneSummary.AgentState.FINISHED } ?: 0
-
-        /** An agent in one line, in a card without a list. */
-        fun glimpseRow(fit: TextFit): Float = fit.line(Sizes.BODY) + 4f
 
         /** An answer already on its way, or already settled, is not offered again. */
         fun canAnswer(v: WidgetView): Boolean {
@@ -337,13 +407,13 @@ internal data class WidgetPlan(
         }
 
         /** A button's height: 48 dp, more when two lines at this font size need it. */
-        fun button(fit: TextFit): Float = maxOf(Sizes.TOUCH, ceil(2 * fit.line(Sizes.BUTTON) + 6))
+        fun button(fit: TextFit): Float = maxOf(Sizes.TOUCH, ceil(2 * fit.line(Sizes.BODY) + 6))
 
         /** Two buttons side by side when both labels fit there in two lines, else one below the other; none when a label fits neither way. */
         fun rows(options: List<String>, w: Float, fit: TextFit): List<List<Int>> {
-            if (options.any { fit.lines(it, Sizes.BUTTON, w - 2 * Sizes.BUTTON_PAD, bold = true) > 2 }) return emptyList()
+            if (options.any { fit.lines(it, Sizes.BODY, w - 2 * Sizes.BUTTON_PAD, bold = true) > 2 }) return emptyList()
             val half = (w - Sizes.GAP) / 2 - 2 * Sizes.BUTTON_PAD
-            val pairs = options.all { fit.lines(it, Sizes.BUTTON, half, bold = true) <= 2 }
+            val pairs = options.all { fit.lines(it, Sizes.BODY, half, bold = true) <= 2 }
             return options.indices.toList().chunked(if (pairs) 2 else 1)
         }
 

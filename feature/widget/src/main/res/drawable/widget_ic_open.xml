@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- internal/ui/nav_agents.go, the chevron of a section. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="16dp" android:height="16dp"
+    android:viewportWidth="20" android:viewportHeight="20">
+    <path android:strokeColor="@color/widget_muted" android:strokeWidth="2"
+        android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M7,5l5,5l-5,5" />
+</vector>

@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
-    <size android:width="8dp" android:height="8dp" />
-    <solid android:color="@color/widget_accent" />
-</shape>
+<!-- internal/ui/session_card.go, sessionCardDotClass: waiting, a ring and not a filled dot. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="12dp" android:height="12dp"
+    android:viewportWidth="12" android:viewportHeight="12">
+    <path android:strokeColor="@color/widget_warning" android:strokeWidth="2"
+        android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M2,6a4,4 0 1 0 8,0a4,4 0 1 0 -8,0z" />
+</vector>

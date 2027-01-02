@@ -1,6 +1,7 @@
 package dev.zacx.muster.core.net
 
 import dev.zacx.muster.core.model.ActionId
+import dev.zacx.muster.core.model.PhoneSummaryParser
 import dev.zacx.muster.core.model.ShownDraft
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
@@ -274,12 +275,13 @@ class DeviceApi(
 
     /**
      * `GET /api/device/state`: the short summary the home screen widget draws,
-     * under this phone's owner. Read only. [etag] is the one the last body
+     * with the parts that are asked for by name ([PhoneSummaryParser.INCLUDE];
+     * an older server ignores that), under this phone's owner. Read only. [etag] is the one the last body
      * came with. A body over [MAX_STATE] bytes is a failure, never cut.
      */
     fun state(token: String, etag: String?): StateResult {
         require(CredentialShape.ok(token)) { "not a device credential" }
-        val req = Request.Builder().url(url("api/device/state")).get().header("Authorization", "Bearer $token")
+        val req = Request.Builder().url(url("api/device/state").newBuilder().encodedQuery("include=" + PhoneSummaryParser.INCLUDE).build()).get().header("Authorization", "Bearer $token")
             .apply { if (etag != null) header("If-None-Match", etag) }.build()
         return try {
             http.newCall(req).execute().use { r ->
@@ -505,7 +507,7 @@ class DeviceApi(
         /** More advertised origins than this are not read (the shell keeps at most 8). */
         private const val MAX_ADVERTISED = 16
 
-        /** The largest summary read: 10 questions and 30 agents fit many times over. */
+        /** The largest summary read: 10 questions, 30 agents and the chief's work and pages fit many times over. */
         const val MAX_STATE = 128 * 1024
 
         private val JSON = "application/json".toMediaType()

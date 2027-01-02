@@ -25,7 +25,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
-/** muster's one home screen widget: it answers a bigger question each time it is made bigger. */
+/** muster's one home screen widget: a number or a question where it is small, tabs over everything from four cells by two. */
 class MusterWidget : GlanceAppWidget(errorUiLayout = R.layout.widget_error) {
     override val sizeMode: SizeMode = SizeMode.Responsive(WidgetPlan.SIZES)
 

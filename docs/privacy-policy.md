@@ -48,11 +48,15 @@ server's web pages, over HTTPS, and sends that server:
 - **For the home screen widget, only while you have one placed:** the app asks
   each server that a widget shows for a short summary (with the device
   credential): how many things need you, the first line of each open question and
-  the agent's reason for it, and your agents' names and states. Never a chat. It asks when a notification
+  the agent's reason for it, your agents' names and states, the titles of what
+  your chief has in flight with who works on each and its state, and the titles
+  of your latest pages with when each changed. Never a chat, and never what a
+  page says. It asks when a notification
   or a silent signal arrives, after you answer, when you open the app or tap
   Refresh, and in the background check above. It also tells that server that
   this phone has a widget, so that the server sends the silent signal. On the
-  server's page you can set a phone to numbers only.
+  server's page you can set a phone to numbers only: it then gets no names, no
+  titles and no questions, from its next read on. Changing the widget's tab asks the server nothing.
 - **When you send a task from the widget's "New task":** the text you typed, and
   a signature made after you confirm with your fingerprint, face or PIN.
 - **Audio, only when you dictate.** See "Microphone" below.
@@ -124,10 +128,13 @@ and device-to-device transfer**, and is deleted when you uninstall the app.
 - **A picture of each server's home page** (so the app opens instantly): kept
   at most 24 hours, deleted when you are signed out, unpair or remove the
   server, and never shown on the lock screen.
-- **The last summary each home screen widget shows**, encrypted with that key:
+- **The last summary each home screen widget shows** (the counts, questions,
+  names and titles listed above), encrypted with that key:
   deleted when you unpair, remove the server or remove the widget. The widget
-  itself is on your home screen, where anyone who sees it can read it; it is not
-  offered for the lock screen.
+  itself is on your home screen, where anyone who sees it can read all of its
+  tabs; it is not offered for the lock screen.
+- **Which server and which tab each widget shows**, by numbers and words of the
+  app's own: deleted with the widget.
 - **Each server's public name and logo.**
 - **Whether the app has already asked for the microphone.**
 

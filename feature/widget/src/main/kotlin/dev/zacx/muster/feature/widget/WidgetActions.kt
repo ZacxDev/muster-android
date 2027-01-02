@@ -7,6 +7,7 @@ import android.util.Log
 import androidx.glance.GlanceId
 import androidx.glance.action.Action
 import androidx.glance.action.ActionParameters
+import androidx.glance.action.actionParametersOf
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
@@ -21,10 +22,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Every tap a widget has. 🔴 There are two kinds and no third:
+ * Every tap a widget has. 🔴 There are three kinds and no fourth:
  * - it starts an ACTIVITY of this app, straight from the tap. One that changes
  *   something starts [StepUpActivity], which prompts before anything is sent;
- * - [refresh], a callback in the background, which only READS.
+ * - [refresh], a callback in the background, which only READS;
+ * - [tab], a callback in the background, which changes which tab this widget
+ *   draws, from what is held.
  *
  * A widget's callbacks and broadcasts may run on a locked phone, so none may
  * ever change anything. WidgetContentTest walks every size in every state for it.
@@ -39,6 +42,9 @@ internal interface WidgetActions {
 
     fun refresh(): Action?
 
+    /** Draws [t] instead of the tab that is drawn now. */
+    fun tab(t: WidgetTab): Action?
+
     /** Which server this widget shows. */
     fun choose(): Action?
 
@@ -48,6 +54,7 @@ internal interface WidgetActions {
         override fun answer(d: PhoneSummary.Decision, option: String): Action? = null
         override fun newTask(): Action? = null
         override fun refresh(): Action? = null
+        override fun tab(t: WidgetTab): Action? = null
         override fun choose(): Action? = null
     }
 }
@@ -77,12 +84,27 @@ internal class RealActions(
 
     override fun refresh(): Action = actionRunCallback<RefreshCallback>()
 
+    override fun tab(t: WidgetTab): Action = actionRunCallback<TabCallback>(actionParametersOf(TabCallback.TAB to t.key))
+
     override fun choose(): Action = actionStartActivity(
         Intent(context, WidgetConfigActivity::class.java)
             .setData(Uri.fromParts("muster-widget", appWidgetId.toString(), null))
             .putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
     )
+}
+
+/** A tap on a tab: another drawing of what is held, nothing else ([WidgetCenter.showTab]). */
+class TabCallback : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        val center = WidgetCenter.from(context) ?: return
+        val tab = WidgetTab.of(parameters[TAB]) ?: return
+        center.showTab(GlanceAppWidgetManager(context).getAppWidgetId(glanceId), tab)
+    }
+
+    internal companion object {
+        val TAB = ActionParameters.Key<String>("tab")
+    }
 }
 
 /** The refresh button: one read, nothing else. */

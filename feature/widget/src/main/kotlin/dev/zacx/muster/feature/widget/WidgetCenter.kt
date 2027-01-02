@@ -115,7 +115,7 @@ class WidgetCenter(
         return WidgetView.of(
             all, t, t?.let { withNote(it, store.read(it)) }, clock(), refreshing = t != null && t in asked.value,
             sendUnknown = context.getString(R.string.widget_send_unknown), tick = ticks(), boot = boot(),
-        ).copy(sizes = bindings.sizes(appWidgetId), soon = t != null && t in soon.value)
+        ).copy(sizes = bindings.sizes(appWidgetId), tab = bindings.tab(appWidgetId), soon = t != null && t in soon.value)
     }
 
     /** [s] with what is known in this process of the last answer, which may not have reached the disk. */
@@ -133,6 +133,18 @@ class WidgetCenter(
         changes.update { it + 1 }
         val ids = if (tenant == null) bindings.placed() else bindings.widgetsOf(tenant, tenants.read())
         if (ids.isNotEmpty()) redraw(ids)
+    }
+
+    /**
+     * A tab of widget [appWidgetId] was tapped. 🔴 It may come from a locked
+     * phone: it changes which tab THIS widget draws, from what is held, and
+     * nothing else. It asks no server anything.
+     */
+    suspend fun showTab(appWidgetId: Int, tab: WidgetTab) {
+        if (appWidgetId !in bindings.placed()) return
+        bindings.showTab(appWidgetId, tab)
+        changes.update { it + 1 }
+        redraw(listOf(appWidgetId))
     }
 
     /**
@@ -218,7 +230,7 @@ class WidgetCenter(
                     val now = clock()
                     keep(tenant, rec) { old ->
                         WidgetSnapshot(
-                            body = r.body, etag = r.etag, readAt = now, readTick = ticks(), boot = boot(),
+                            body = r.body, etag = r.etag, asked = PhoneSummaryParser.INCLUDE, readAt = now, readTick = ticks(), boot = boot(),
                             skew = p.summary.asOf?.let { now - it.toEpochMilli() } ?: 0,
                             // The outcome of an answer stands until its question is gone from the summary.
                             note = notes.settle(tenant, old?.note) { n ->
@@ -235,7 +247,7 @@ class WidgetCenter(
                 ParsedSummary.Unreadable -> failed(tenant, rec)
             }
             DeviceApi.StateResult.Unchanged -> {
-                keep(tenant, rec) { it?.copy(readAt = clock(), readTick = ticks(), boot = boot(), problem = ReadProblem.NONE) }
+                keep(tenant, rec) { it?.copy(asked = PhoneSummaryParser.INCLUDE, readAt = clock(), readTick = ticks(), boot = boot(), problem = ReadProblem.NONE) }
                 Outcome.UNCHANGED
             }
             // A proxy, or a server just starting, answers 404 too. Only the
@@ -303,7 +315,13 @@ class WidgetCenter(
         try {
             redrawWidgets(t)
             // Not now: say so, or the button seems to do nothing.
-            if (refresh(t) == Outcome.LATER) soon.update { it + t }
+            var out = refresh(t)
+            // Somebody is looking at it: a connection that was just waking up gets a second chance, and only one.
+            if (out == Outcome.FAILED) {
+                pauseFor(RETRY_MS)
+                out = refresh(t)
+            }
+            if (out == Outcome.LATER) soon.update { it + t }
         } finally {
             asked.update { it - t }
             redrawWidgets(t)
@@ -414,8 +432,11 @@ class WidgetCenter(
         redrawWidgets()
     }
 
-    /** Keeps nothing of a server no widget shows. */
-    private suspend fun prune() = store.keepOnly(bindings.tenantsShown(tenants.read()))
+    /** Keeps nothing of a server no widget shows, and nothing of a widget that is gone. */
+    private suspend fun prune() {
+        bindings.prune()
+        store.keepOnly(bindings.tenantsShown(tenants.read()))
+    }
 
     // --- acting -------------------------------------------------------------------
 
@@ -486,6 +507,9 @@ class WidgetCenter(
         /** The most reads of one server in a minute, for whatever reason: a third of what muster allows the phone. */
         const val READS_A_MINUTE = 20
         private const val MINUTE_MS = 60_000L
+
+        /** Between a tap on Refresh that failed and its one repetition. */
+        const val RETRY_MS = 2_000L
         private const val JOB_LOST_MS = 120_000L
 
         fun from(context: Context): WidgetCenter? = (context.applicationContext as? WidgetHost)?.widgets

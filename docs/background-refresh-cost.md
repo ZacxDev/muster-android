@@ -6,6 +6,13 @@ battery not low. Each run reads `/api/device/config` and starts Chromium in the
 app's process. This page records what one run costs, **as measured on an
 emulator**, and what an emulator cannot tell you.
 
+**Not in these numbers: the home screen widget.** While one is placed, the app
+also reads the server's summary on each push. The server sends its silent signal
+at most once in 30 seconds, so a day on which something changes all the time
+costs up to about 120 reads an hour for each server that a widget shows (an
+unchanged summary is an empty answer). They start no Chromium. What they cost a
+battery was not measured: see [widget.md](widget.md#when-it-reads).
+
 ## How it was measured
 
 - **Device:** a headless Android emulator, API 36 `google_apis` x86_64,

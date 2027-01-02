@@ -32,10 +32,10 @@
             </intent-filter>
         </receiver>
 
-        <!-- Which server a widget shows. Exported: some launchers start it
+        <!-- Which server a widget shows, and the tab it opens on. Exported: some launchers start it
              themselves. It only binds a widget of THIS app to one of this
              phone's own servers, and only when the person picks it.
-             Translucent: with one server it closes at once, and must not flash. -->
+             Translucent: with no server it closes at once, and must not flash. -->
         <activity
             android:name=".WidgetConfigActivity"
             android:excludeFromRecents="true"

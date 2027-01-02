@@ -56,6 +56,7 @@ import dev.zacx.muster.feature.shell.ShellBack
 import dev.zacx.muster.feature.shell.ShellNavigation
 import dev.zacx.muster.feature.shell.ShellRefreshLayout
 import dev.zacx.muster.feature.shell.ShellWebView
+import dev.zacx.muster.feature.shell.WebViewPrewarm
 import dev.zacx.muster.push.MusterPushService
 import dev.zacx.muster.push.StaleSweeper
 import dev.zacx.muster.shell.ShellCookies
@@ -165,6 +166,11 @@ class MainActivity : ComponentActivity() {
         // Re-created with the shell up (a change the manifest does not declare,
         // or process death): back to the page it showed (ShellRestore).
         val restored = ShellRestore.intent(savedInstanceState)
+        // A tap on a notification or the widget opens ONE page, with no picture
+        // to put on the screen first: Chromium starts now, off this thread, and
+        // not only once the pairings have been read and decrypted. (For a plain
+        // launch it would only delay the picture: WebViewPrewarm.)
+        if (restored == null && intent.getStringExtra(EXTRA_PATH) != null) WebViewPrewarm.start(applicationContext)
         lifecycleScope.launch { route(restored ?: intent) }
     }
 
@@ -243,9 +249,6 @@ class MainActivity : ComponentActivity() {
         StartupProbe.mark("store.read")
         // No WebView alive: a removed server's profile that was still in use can go now.
         if (webView == null) app.ops.retryProfileDeletes()
-        tenants.all.forEach { Channels.ensure(this, it.notifyTenant()) }
-        // Each server's name and logo, in the background (never waited for).
-        app.refreshBrandingOnce()
         // The activity is exported (it is the launcher): the path is re-checked
         // (a muster path only, and tapTarget refuses upload routes whatever
         // AttachmentGate says), and a tap's tenant only selects which of this
@@ -280,6 +283,11 @@ class MainActivity : ComponentActivity() {
                 showShell(target.tenant, target.path, picture?.bitmap)
             }
         }
+        // After the page is on its way: several calls into the system for each
+        // server, which every notification makes for itself before it is posted.
+        tenants.all.forEach { Channels.ensure(this, it.notifyTenant()) }
+        // Each server's name and logo, in the background (never waited for).
+        app.refreshBrandingOnce()
     }
 
     private fun snapshotMeta(origin: String) =
@@ -446,7 +454,9 @@ class MainActivity : ComponentActivity() {
         wv.setBackgroundColor(SHELL_BACKGROUND)
         ShellWebView.configure(wv, p, shellCallbacks(p))
         StartupProbe.attach(wv, p.allowedOriginRule)
-        page.addView(ShellRefreshLayout(this, wv), 0, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        val frame = ShellRefreshLayout(this, wv)
+        if (overlay == null) frame.showLoading()
+        page.addView(frame, 0, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         webView = wv
         back.onWebViewChanged()
         StartupProbe.mark("webview.loadUrl")

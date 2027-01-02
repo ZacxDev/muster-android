@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- muster's own glyph: web/badge-src/chief.svg. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="20dp" android:height="20dp"
+    android:viewportWidth="96" android:viewportHeight="96">
+    <path android:strokeColor="@color/widget_fg2" android:strokeWidth="8"
+        android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M18,16H78A8,8 0 0 1 86,24V58A8,8 0 0 1 78,66H46L28,82V66H18A8,8 0 0 1 10,58V24A8,8 0 0 1 18,16Z" />
+    <path android:strokeColor="@color/widget_fg2" android:strokeWidth="8"
+        android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M28,34H68M28,48H56" />
+</vector>

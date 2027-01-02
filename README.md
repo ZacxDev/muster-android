@@ -427,8 +427,8 @@ The browser may ask you to sign in to muster there.
 
 ### The home screen widget
 
-One resizable widget: from "does anything need me?" at 2×1 to answering and
-starting work at 4×4. What it can read and show, when it reads, and what a tap
+One resizable widget in muster's own look: "does anything need me?" at 2×1, and
+from 4×2 up tabs for an overview, the chief's work, sessions, asks and pages. What it can read and show, when it reads, and what a tap
 may do: [docs/widget.md](docs/widget.md).
 
 ### Not in Phase 1

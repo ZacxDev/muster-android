@@ -3,6 +3,7 @@ package dev.zacx.muster.feature.widget
 import android.content.Context
 import dev.zacx.muster.core.model.PhoneSummary
 import dev.zacx.muster.core.model.PhoneSummary.AgentState
+import dev.zacx.muster.core.model.PhoneSummary.WorkState
 import java.time.Instant
 
 /** The picker's example: made-up names, never anything of the person's own. */
@@ -11,6 +12,7 @@ internal object SampleView {
         fun ago(min: Long) = Instant.ofEpochMilli(now - min * 60_000)
         fun s(id: Int) = context.getString(id)
         fun agent(name: Int, state: AgentState, min: Long) = PhoneSummary.Agent("", s(name), state, ago(min), null)
+        fun work(title: Int, state: WorkState, min: Long) = PhoneSummary.WorkItem("", s(title), state, "", ago(min), null)
         return WidgetView(
             state = WidgetView.State.READY,
             tenant = "sample",
@@ -28,9 +30,12 @@ internal object SampleView {
                     agent(R.string.widget_sample_agent_1, AgentState.WORKING, 64),
                     agent(R.string.widget_sample_agent_2, AgentState.WORKING, 18),
                     agent(R.string.widget_sample_agent_3, AgentState.QUIET, 125),
-                    agent(R.string.widget_sample_agent_4, AgentState.FINISHED, 40),
                 ),
-                chief = PhoneSummary.Chief(1, null),
+                chief = PhoneSummary.Chief(0, null),
+                chiefWork = PhoneSummary.Area.Known(
+                    7, listOf(work(R.string.widget_sample_work_1, WorkState.WORKING, 22), work(R.string.widget_sample_work_2, WorkState.QUEUED, 50)),
+                ),
+                pages = PhoneSummary.Area.Known(12, listOf(PhoneSummary.Page("", s(R.string.widget_sample_page_1), ago(5), null))),
             ),
             readAt = now, now = now, canAnswer = true, canMessage = true,
         )

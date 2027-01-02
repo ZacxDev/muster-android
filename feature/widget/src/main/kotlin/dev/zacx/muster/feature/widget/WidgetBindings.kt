@@ -11,9 +11,10 @@ import androidx.core.content.edit
 import dev.zacx.muster.core.auth.Tenants
 
 /**
- * Which server each placed widget shows. Only the widget's number and this
- * phone's own id for the server (never sent anywhere, no address, no name)
- * are kept, so this is a plain preferences file.
+ * Which server each placed widget shows, and which tab it is on. Only the
+ * widget's number, this phone's own id for the server (never sent anywhere, no
+ * address, no name) and the tab's name are kept, so this is a plain
+ * preferences file.
  *
  * What is PLACED is asked of Android every time, never remembered: a launcher
  * that drops widgets without telling the app must not leave the app reading.
@@ -43,16 +44,34 @@ class WidgetBindings(private val context: Context) {
     }.getOrDefault(emptyList())
 
     /** The ids of every muster widget on a home screen now. */
-    fun placed(): List<Int> =
-        runCatching {
-            AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, MusterWidgetReceiver::class.java)).toList()
-        }.getOrDefault(emptyList())
+    fun placed(): List<Int> = askPlaced().getOrDefault(emptyList())
+
+    private fun askPlaced() = runCatching {
+        AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, MusterWidgetReceiver::class.java)).toList()
+    }
+
+    /**
+     * Keeps nothing of a widget that is gone, also of one that went without a
+     * word from the launcher. 🔴 When Android does not say what is placed, that
+     * is not "none": everything stays.
+     */
+    fun prune() {
+        val placed = askPlaced().getOrNull() ?: return
+        val keep = placed.flatMap { listOf(key(it), tabKey(it)) }.toSet()
+        val gone = prefs.all.keys - keep
+        if (gone.isNotEmpty()) prefs.edit(commit = true) { gone.forEach { remove(it) } }
+    }
 
     fun chosen(appWidgetId: Int): String? = prefs.getString(key(appWidgetId), null)
 
     fun choose(appWidgetId: Int, tenant: String) = prefs.edit(commit = true) { putString(key(appWidgetId), tenant) }
 
-    fun forget(appWidgetIds: Iterable<Int>) = prefs.edit(commit = true) { appWidgetIds.forEach { remove(key(it)) } }
+    fun forget(appWidgetIds: Iterable<Int>) = prefs.edit(commit = true) { appWidgetIds.forEach { remove(key(it)).remove(tabKey(it)) } }
+
+    /** The tab widget [appWidgetId] was left on, through a restart of the launcher or the phone and an update of the app. */
+    fun tab(appWidgetId: Int): WidgetTab = WidgetTab.of(prefs.getString(tabKey(appWidgetId), null)) ?: WidgetTab.OVERVIEW
+
+    fun showTab(appWidgetId: Int, tab: WidgetTab) = prefs.edit(commit = true) { putString(tabKey(appWidgetId), tab.key) }
 
     /**
      * The server widget [appWidgetId] shows: the one chosen for it, or, when
@@ -72,4 +91,6 @@ class WidgetBindings(private val context: Context) {
     fun widgetsOf(tenant: String, tenants: Tenants): List<Int> = placed().filter { tenantOf(it, tenants) == tenant }
 
     private fun key(id: Int) = "w$id"
+
+    private fun tabKey(id: Int) = "tab$id"
 }

@@ -1,15 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The widget's own colours, for Android 11 (no wallpaper colours). They are
-     resources, not values in code, so the launcher resolves them for ITS light
-     or dark mode, and values-v31 swaps in the wallpaper's palette. -->
+<!-- muster's palette, by its own names: web/css/tokens.css in ZacxDev/muster, the
+     `.dark` block. 🔴 One set for light and dark phones alike: muster is dark
+     only (internal/ui/theme.go, ThemeHead), and so is its widget. No value is
+     the widget's own, and none is the wallpaper's. WidgetLookTest holds the
+     pairs that are drawn to WCAG AA. -->
 <resources>
-    <color name="widget_background">#FFFBFAFF</color>
-    <color name="widget_text">#FF1B1A22</color>
-    <color name="widget_text_dim">#FF5B5968</color>
-    <color name="widget_accent">#FF5B3FD6</color>
-    <color name="widget_on_accent">#FFFFFFFF</color>
-    <color name="widget_button">#FFE9E5FA</color>
-    <color name="widget_on_button">#FF26204A</color>
-    <color name="widget_error">#FFB3261E</color>
-    <color name="widget_working_dot">#FF1E8E5A</color>
+    <color name="widget_bg">#FF110F1C</color> <!-- mu-bg -->
+    <color name="widget_s1">#FF19162A</color> <!-- mu-s1: the sidebar's surface, and the widget's -->
+    <color name="widget_s2">#FF221E37</color> <!-- mu-s2 -->
+    <color name="widget_line">#FF2F2A48</color> <!-- mu-line -->
+    <color name="widget_edge">#FF6E6790</color> <!-- mu-edge: a control's boundary -->
+    <color name="widget_fg">#FFEEEBF7</color> <!-- mu-text -->
+    <color name="widget_fg2">#FFC3BDD9</color> <!-- mu-text2 -->
+    <color name="widget_muted">#FF9A93B5</color> <!-- mu-muted -->
+    <color name="widget_accent">#FFE4B556</color> <!-- mu-accent -->
+    <color name="widget_on_accent">#FF1E1606</color> <!-- mu-on-accent -->
+    <color name="widget_error">#FFFF8F8F</color> <!-- mu-st-error-fg -->
+    <color name="widget_warning">#FFFFAE5E</color> <!-- mu-st-warning-fg -->
+    <color name="widget_open">#FFB9B3D3</color> <!-- mu-st-open-fg -->
+    <color name="widget_complete">#FF7FD6A4</color> <!-- mu-st-complete-fg -->
+    <color name="widget_idle">#FF9A96AA</color> <!-- mu-idle-5 -->
 </resources>

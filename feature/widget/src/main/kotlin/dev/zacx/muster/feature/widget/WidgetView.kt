@@ -39,6 +39,8 @@ data class WidgetView(
     val note: AnswerNote? = null,
     /** The sizes the launcher gives this widget, dp; empty: not known, and the layouts keep to their smallest. */
     val sizes: List<DpSize> = emptyList(),
+    /** Which tab THIS widget is on, where it has tabs. */
+    val tab: WidgetTab = WidgetTab.OVERVIEW,
 ) {
     enum class State {
         NO_SERVER,
@@ -92,6 +94,21 @@ data class WidgetView(
     /** The question the widget puts first. */
     val top: PhoneSummary.Decision? get() = summary?.decisions?.firstOrNull()
 
+    /** How many things [t]'s tab holds, as far as the server said; null: not known, or nothing to count. */
+    fun count(t: WidgetTab): Int? = when (t) {
+        WidgetTab.OVERVIEW -> null
+        WidgetTab.CHIEF -> total(summary?.chiefWork)
+        WidgetTab.SESSIONS -> summary?.counts?.let { c -> c.working?.plus(c.quiet ?: 0) }
+        WidgetTab.ASKS -> when (val h = headline) {
+            is Headline.Count -> h.n
+            Headline.Clear -> 0
+            else -> null
+        }
+        WidgetTab.PAGES -> total(summary?.pages)
+    }
+
+    private fun total(a: PhoneSummary.Area<*>?): Int? = (a as? PhoneSummary.Area.Known<*>)?.total
+
     /** muster's [t] on this phone's clock, ms. */
     fun local(t: Instant): Long = t.toEpochMilli() + skew
 
@@ -134,7 +151,7 @@ data class WidgetView(
                 ReadProblem.APP_TOO_OLD -> base.copy(state = State.APP_TOO_OLD)
                 ReadProblem.NONE, ReadProblem.UNREACHABLE -> {
                     val failed = s.problem == ReadProblem.UNREACHABLE
-                    val summary = (s.body?.let(PhoneSummaryParser::parse) as? ParsedSummary.Ok)?.summary
+                    val summary = (s.body?.let { PhoneSummaryParser.parse(it, s.asked) } as? ParsedSummary.Ok)?.summary
                         ?: return base.copy(state = if (failed) State.UNREACHABLE else State.LOADING)
                     val canSign = rec.keyAlias != null
                     val age = age(s, now, tick, boot)

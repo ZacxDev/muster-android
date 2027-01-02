@@ -77,6 +77,65 @@ class PhoneSummaryTest {
         assertEquals(1, s.chief?.unread)
     }
 
+    private fun with(areas: String, detail: String = "summary") = ok("""{"v":1,"detail":"$detail","counts":{}$areas}""")
+
+    /** 🔴 Left out (an older server), null (off, or not read) and none are three things, and only the last is "nothing". */
+    @Test
+    fun aPartThatIsLeftOutIsNotAnEmptyOne() {
+        assertEquals(PhoneSummary.Area.NotServed, with("").chiefWork)
+        assertEquals(PhoneSummary.Area.NotServed, with("").pages)
+        for (junk in listOf("null", "7", "[]", "{}", """{"total":"3"}""", """{"total":-1,"items":{}}""")) {
+            assertEquals(junk, PhoneSummary.Area.Unknown, with(""","chief_work":$junk""").chiefWork)
+            assertEquals(junk, PhoneSummary.Area.Unknown, with(""","pages":$junk""").pages)
+        }
+        assertEquals(PhoneSummary.Area.Known(0, emptyList<PhoneSummary.Page>()), with(""","pages":{"total":0,"items":[]}""").pages)
+        // A count that is not one is not known, and never fewer than are listed.
+        fun total(t: String) = (with(""","pages":{"total":$t,"items":[{"title":"A"},{"title":"B"}]}""").pages as PhoneSummary.Area.Known).total
+        assertEquals(listOf(null, 2, 9), listOf("null", "1", "9").map(::total))
+    }
+
+    @Test
+    fun theChiefsWorkAndThePagesAreRead() {
+        val s = with(
+            ""","chief_work":{"total":7,"items":[
+                {"id":"w1","title":"Move the photos","state":"working","who":"Photo fix","since":"2026-01-05T14:00:00Z","path":"/tasks/1"},
+                {"id":"w2","title":"Compare","state":"waiting"},{"id":"w3","title":"C","state":"queued"},{"id":"w4","title":"D","state":"finished"},
+                {"id":"w5","title":"E","state":"dreaming","path":"https://elsewhere.example.test/x"},{"id":"w6","state":"working"},"junk"]},
+              "pages":{"total":12,"items":[{"id":"31","title":"Launch checklist","updated_at":"2026-01-05T14:27:00Z","path":"/pages/31/view"},{"id":"30","title":" "}]},
+              "links":{"pages":"/pages"}""",
+        )
+        val work = s.chiefWork as PhoneSummary.Area.Known
+        assertEquals(7, work.total)
+        assertEquals(PhoneSummary.WorkItem("w1", "Move the photos", PhoneSummary.WorkState.WORKING, "Photo fix", Instant.parse("2026-01-05T14:00:00Z"), "/tasks/1"), work.items[0])
+        assertEquals(PhoneSummary.WorkState.entries.toList(), work.items.map { it.state })
+        assertNull("only a path on this server", work.items.last().path)
+        assertEquals(listOf(PhoneSummary.Page("31", "Launch checklist", Instant.parse("2026-01-05T14:27:00Z"), "/pages/31/view")), (s.pages as PhoneSummary.Area.Known).items)
+        assertEquals("/pages", s.links.pages)
+    }
+
+    /** Numbers only: the totals stay, and no title, whatever the body carried. */
+    @Test
+    fun numbersOnlyKeepsTheTotalsOfThePartsAlone() {
+        val s = with(""","chief_work":{"total":7,"items":[{"title":"A"}]},"pages":{"total":12,"items":[{"title":"B"}]}""", "numbers")
+        assertEquals(PhoneSummary.Area.Known(7, emptyList<PhoneSummary.WorkItem>()), s.chiefWork)
+        assertEquals(PhoneSummary.Area.Known(12, emptyList<PhoneSummary.Page>()), s.pages)
+    }
+
+    /** Names come as their owners wrote them, some as the first line of a text with its markup. */
+    @Test
+    fun aNameIsOneTidyLine() {
+        val want = mapOf(
+            "## Finding (measured" to "Finding (measured", "\n\n> - **Fix** the\tlogin\nand more" to "Fix the login", "1. First" to "First",
+            "`go test` is slow" to "go test is slow", "a_b * c # d" to "a_b * c # d", "#42 is late" to "#42 is late", "***" to "***", "2.4 release" to "2.4 release",
+        )
+        for ((raw, tidy) in want) {
+            val s = ok("""{"v":1,"counts":{},"agents":[{"id":"1","name":${kotlinx.serialization.json.JsonPrimitive(raw)},"state":"working"}]}""")
+            assertEquals(raw, tidy, s.agents.single().name)
+        }
+        // 🔴 A question is never tidied: what is signed is the answer to exactly what was asked.
+        assertEquals("## Which?", ok(full.replace("Which header should the new page use?", "## Which?")).decisions.single().line)
+    }
+
     /** 🔴 Buttons only for exactly what the contract allows; anything else opens the question. */
     @Test
     fun anAnswerOutsideTheContractIsDropped() {
