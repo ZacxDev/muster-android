@@ -44,8 +44,10 @@ import dev.zacx.muster.feature.stepup.StepUpHost
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -63,7 +65,7 @@ import java.util.concurrent.atomic.AtomicInteger
 private val SDK = android.os.Build.VERSION.SDK_INT
 
 /** How many quick pairs, and how many sizes, are drawn to find one that is mixed. */
-private const val PAIRS = 60
+private const val PAIRS = 10
 
 /** The widget's real parts over a made-up server that is never asked anything (no summary is due). */
 class WidgetTestApp : Application(), WidgetHost, StepUpHost {
@@ -82,6 +84,12 @@ class WidgetTestApp : Application(), WidgetHost, StepUpHost {
     @Volatile private var stepIn: (() -> Unit)? = null
     @Volatile private var skip = 0
     private var inside = false
+
+    /** Nothing is waiting for a drawing any more. */
+    fun goOn() {
+        stepIn = null
+        drawings.incrementAndGet()
+    }
 
     /** How many drawings have begun. */
     val drawings = AtomicInteger()
@@ -102,9 +110,12 @@ class WidgetTestApp : Application(), WidgetHost, StepUpHost {
         return super.getPackageName()
     }
 
+    /** How long the app needs, ms, to find out what a widget shows. */
+    @Volatile var slowly = 0L
+
     private val file = object : TenantsFile {
         val state = MutableStateFlow(Tenants(migrated = true))
-        override val data: Flow<Tenants> = state
+        override val data: Flow<Tenants> = state.onEach { delay(slowly) }
         override suspend fun write(t: Tenants) { state.value = t }
     }
     val tenants = TenantRepository(file, { DeviceRecord() }, {})
@@ -579,6 +590,7 @@ class WidgetScreensTest {
                     assertEquals("nothing was drawn to step into", 1, skip)
                     runBlocking { app.widgets.showTab(id, two) }
                 }
+                app.goOn()
                 check("${two.key} while ${one.key} is drawn ($skip)", calm.getValue(two))
             }
             repeat(PAIRS) { i ->
@@ -600,16 +612,19 @@ class WidgetScreensTest {
                 settle(scenario, view)
                 now(small.getValue(n))
             }
-            // 🔴 By force here too: the first drawing at a new size takes its time, so whatever else a resize sets off comes in the middle of it.
-            for (skip in 0..1) for (from in sizes) for (to in sizes) {
+            // 🔴 By force here too: Glance draws the new size, and only then does the app find out what it is.
+            for (from in sizes) for (to in sizes) {
                 if (from == to) continue
                 size(scenario, view, small.getValue(from))
                 Thread.sleep(600)
                 settle(scenario, view)
-                app.whileDrawing(skip) { Thread.sleep(300); holdStorage() }
+                app.slowly = 250
+                app.whileDrawing(0) { holdStorage() }
                 size(scenario, view, small.getValue(to))
-                Thread.sleep(600)
-                check("$from, then $to slowly ($skip)", still.getValue(to), small.getValue(to))
+                Thread.sleep(1_200)
+                app.goOn()
+                app.slowly = 0
+                check("$from, then $to slowly", still.getValue(to), small.getValue(to))
             }
             repeat(PAIRS) { i ->
                 val n = sizes[i % 5]

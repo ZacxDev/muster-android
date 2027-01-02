@@ -27,7 +27,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -121,24 +121,8 @@ class WidgetCenter(
     /** [s] with what is known in this process of the last answer, which may not have reached the disk. */
     private fun withNote(tenant: String, s: WidgetSnapshot?): WidgetSnapshot? = s?.copy(note = notes.over(tenant, s.note))
 
-    /**
-     * [view], again whenever something it is made of changed, but never while
-     * the one before is still being drawn. 🔴 Glance numbers its layouts and
-     * keeps the number only after the drawing went out; a change that comes in
-     * between makes it forget, the next drawing gets the same number, and the
-     * launcher writes its words into the places of the one before (a count
-     * stood where the time belongs, and the time was gone). Changes that come
-     * meanwhile are drawn together, once.
-     */
-    fun views(appWidgetId: Int): Flow<WidgetView> = flow {
-        changes.collect {
-            emit(view(appWidgetId))
-            pauseFor(DRAWING_MS)
-            // The drawing is built on the thread that this runs on, so the first pause ends no sooner than that is done.
-            // The second one is for what comes after: the number is kept.
-            pauseFor(KEEPING_MS)
-        }
-    }.distinctUntilChanged()
+    /** [view], again whenever something it is made of changed. */
+    fun views(appWidgetId: Int): Flow<WidgetView> = changes.map { view(appWidgetId) }.distinctUntilChanged()
 
     suspend fun tenantsNow(): Tenants = tenants.read()
 
@@ -164,16 +148,15 @@ class WidgetCenter(
     }
 
     /**
-     * The launcher gave widget [appWidgetId] another size. 🔴 Up to Android 12
-     * Glance draws it again by itself and hands the new size to that drawing
-     * ([MusterWidget.provideGlance]), so nothing is done here: a second drawing
-     * in the middle of that one mixes the two ([views]). Later versions of
-     * Android leave it to the app.
+     * The launcher gave widget [appWidgetId] another size. Up to Android 12
+     * Glance draws it again by itself, and only has to find the new size here:
+     * a second drawing beside that one can get the same layout number, and the
+     * launcher then writes the one's words into the other's places. Later
+     * versions of Android leave it to the app.
      */
     suspend fun onResized(appWidgetId: Int) {
-        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.S) return
         changes.update { it + 1 }
-        redraw(listOf(appWidgetId))
+        if (Build.VERSION.SDK_INT > Build.VERSION_CODES.S) redraw(listOf(appWidgetId))
     }
 
     // --- reading ----------------------------------------------------------------
@@ -524,10 +507,6 @@ class WidgetCenter(
         /** The most reads of one server in a minute, for whatever reason: a third of what muster allows the phone. */
         const val READS_A_MINUTE = 20
         private const val MINUTE_MS = 60_000L
-
-        /** How long a drawing takes, generously, and how long keeping its layout number does ([views]). */
-        const val DRAWING_MS = 400L
-        const val KEEPING_MS = 300L
 
         /** Between a tap on Refresh that failed and its one repetition. */
         const val RETRY_MS = 2_000L
