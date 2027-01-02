@@ -122,14 +122,30 @@ class WidgetScreensTest {
     private val look = InstrumentationRegistry.getArguments().getString("look") ?: "light"
     private val out = File(app.filesDir, "widget/$look").apply { mkdirs() }
 
-    /** What a home screen gives each size: Pixel cells (73n-16 x 118m-16 dp), a low 4x2, a tablet, and landscape. */
-    private val sizes = linkedMapOf(
-        "2x1" to (130 to 102), "2x2" to (130 to 220), "4x1" to (276 to 102), "4x2" to (276 to 220), "4x2-low" to (260 to 170),
-        "4x3" to (276 to 338), "4x4" to (276 to 456), "4x5" to (276 to 574), "tablet" to (560 to 400), "landscape-4x1" to (380 to 52),
-        // A launcher that keeps a margin of its own inside its cells.
-        "2x2-narrow" to (114 to 204), "4x1-narrow" to (244 to 86), "4x2-narrow" to (244 to 204),
+    /** What a home screen gives the sizes without tabs: Pixel cells (73n-16 x 118m-16 dp), landscape, and a launcher that keeps a margin of its own. */
+    private val small = linkedMapOf(
+        "2x1" to (130 to 102), "2x2" to (130 to 220), "4x1" to (276 to 102), "landscape-4x1" to (380 to 52),
+        "2x2-narrow" to (114 to 204), "4x1-narrow" to (244 to 86),
     )
 
+    /** And those with tabs. The s21 ones are what One UI gives on a Galaxy S21 (360 x 800 dp, a grid of 4 x 6). */
+    private val tabbed = linkedMapOf(
+        "s21-4x3" to (375 to 323), "s21-4x2" to (375 to 208), "s21-4x4" to (375 to 439),
+        "4x2" to (276 to 220), "4x2-low" to (260 to 170), "4x2-narrow" to (244 to 204), "4x3" to (276 to 338), "4x4" to (276 to 456), "4x5" to (276 to 574), "tablet" to (560 to 400),
+    )
+
+    /** Every size for the states that fill it; for the others the three of the phone it was made for. */
+    private fun sizesOf(state: String, tab: WidgetTab): Map<String, Pair<Int, Int>> {
+        val withTabs = if (state in setOf("ready", "many", "two-servers")) tabbed else tabbed.filterKeys { it.startsWith("s21-") }
+        return if (tab == WidgetTab.OVERVIEW) small + withTabs else withTabs
+    }
+
+    /** muster is dark only: a light phone is looked at to see that nothing changes. Writing from the right changes sides, not states. */
+    private fun looked(state: String) = when (look) {
+        "light" -> state in setOf("ready", "clear")
+        "rtl" -> state in setOf("ready", "reason", "two-servers", "many", "old", "numbers")
+        else -> true
+    }
 
     private val paired = DeviceRecord(
         origin = "https://muster.example.test", token = "mdv_" + "T".repeat(43), deviceId = 7, keyAlias = "k",
@@ -144,6 +160,17 @@ class WidgetScreensTest {
             "answer":{"ask":1,"options":["Compact","With photo"]}},
             {"id":"ask:2","who":"Invoice export","line":"Approve the plan?","since":"${ago(31)}","path":"/asks/2"}]""",
         partial: Boolean = false,
+        work: String = """{"total":7,"items":[
+            {"id":"w1","title":"Move the photos to the new store","state":"working","who":"Photo upload fix","since":"${ago(22)}","path":"/tasks/1"},
+            {"id":"w2","title":"Compare three hosts","state":"waiting","who":"Research","since":"${ago(50)}","path":"/tasks/2"},
+            {"id":"w3","title":"Weekly numbers","state":"queued","who":"Reports","since":"${ago(120)}","path":"/tasks/3"},
+            {"id":"w4","title":"Login page","state":"finished","who":"Login page","since":"${ago(180)}","path":"/tasks/4"},
+            {"id":"w5","title":"Something newer","state":"dreaming","who":"Research","since":"${ago(200)}","path":"/tasks/5"}]}""",
+        pages: String = """{"total":12,"items":[
+            {"id":"31","title":"Launch checklist","updated_at":"${ago(5)}","path":"/pages/31/view"},
+            {"id":"30","title":"Three hosts compared","updated_at":"${ago(142)}","path":"/pages/30/view"},
+            {"id":"29","title":"Photo store: what changes for everybody who uploads","updated_at":"${ago(3200)}","path":"/pages/29/view"}]}""",
+        more: String = ""","chief_work":$work,"pages":$pages""",
         detail: String = "summary",
         working: String = "5",
         agents: String = """[{"id":"1","name":"Search speed-up","state":"working","since":"${ago(64)}","path":"/s/1"},
@@ -151,7 +178,7 @@ class WidgetScreensTest {
             {"id":"3","name":"Docs refresh","state":"quiet","since":"${ago(125)}","path":"/s/3"},
             {"id":"4","name":"Login page","state":"finished","since":"${ago(40)}","path":"/s/4"}]""",
     ) = """{"v":1,"as_of":"${ago(0)}","detail":"$detail","partial":$partial,"counts":{"needs_you":$needs,"working":$working,"finished":3,"quiet":1},
-        "decisions":$decisions,"agents":$agents,"chief":{"unread":1,"path":"/agents/1"}}"""
+        "decisions":$decisions,"agents":$agents,"chief":{"unread":1,"path":"/agents/1"}$more}"""
 
     private fun held(body: String?, ageMin: Int = 0, problem: ReadProblem = ReadProblem.NONE, note: AnswerNote? = null) =
         WidgetSnapshot(device = 7, body = body, etag = "\"e\"", readAt = System.currentTimeMillis() - ageMin * 60_000L, problem = problem, note = note)
@@ -184,7 +211,14 @@ class WidgetScreensTest {
         "two-servers" to (paired to held(body())),
         "two-servers-clear" to (paired to held(body(needs = "0", decisions = "[]"))),
         "clear" to (paired to held(body(needs = "0", decisions = "[]"))),
-        "unknown" to (paired to held(body(needs = "null", decisions = "[]", working = "null", partial = true))),
+        "unknown" to (paired to held(body(needs = "null", decisions = "[]", working = "null", agents = "[]", work = "null", pages = "null", partial = true))),
+        "older-server" to (paired to held(body(more = ""))),
+        "nothing" to (
+            paired to held(
+                body(needs = "0", decisions = "[]", working = "0", agents = "[]", work = """{"total":0,"items":[]}""", pages = """{"total":0,"items":[]}""")
+                    .replace("\"quiet\":1", "\"quiet\":0").replace("\"unread\":1", "\"unread\":0"),
+            )
+            ),
         "old" to (paired to held(body(), ageMin = 30 * 60)),
         "unreachable" to (paired to held(body(needs = "0", decisions = "[]"), ageMin = 9, problem = ReadProblem.UNREACHABLE)),
         "numbers" to (paired to held(body(detail = "numbers"))),
@@ -199,6 +233,8 @@ class WidgetScreensTest {
                     needs = "14", working = "20",
                     decisions = (1..10).joinToString(",", "[", "]") { """{"id":"$it","who":"Agent number $it","line":"${"Question $it is as long as it may be ".repeat(4).take(138)}?","since":"${ago(it)}","path":"/asks/$it"}""" },
                     agents = (1..30).joinToString(",", "[", "]") { """{"id":"$it","name":"Agent number $it with a long name","state":"${if (it > 12) "finished" else "working"}","since":"${ago(it * 7)}","path":"/s/$it"}""" },
+                    work = (1..30).joinToString(",", """{"total":41,"items":[""", "]}") { """{"id":"$it","title":"Item number $it with a title that is long","state":"${listOf("working", "waiting", "queued")[it % 3]}","who":"Agent number $it","since":"${ago(it * 9)}","path":"/tasks/$it"}""" },
+                    pages = (1..30).joinToString(",", """{"total":120,"items":[""", "]}") { """{"id":"$it","title":"Page number $it with a title that is long","updated_at":"${ago(it * 50)}","path":"/pages/$it/view"}""" },
                 ),
             )
             ),
@@ -217,6 +253,7 @@ class WidgetScreensTest {
         }
         val problems = mutableListOf<String>()
         var pictures = 0
+        var expected = 0
         ActivityScenario.launch(HomeScreenActivity::class.java).use { scenario ->
             lateinit var host: AppWidgetHost
             lateinit var view: AppWidgetHostView
@@ -235,65 +272,148 @@ class WidgetScreensTest {
             }
             // Placing it makes the app look for something to read. There is no server yet, so nothing is.
             Thread.sleep(3_000)
-            for (state in states().keys) {
+            for (state in states().keys.filter(::looked)) {
                 // Made anew each time: a note and an age are from now, not from when the run began.
                 val held = states().getValue(state)
                 // At a size where every state looks different.
-                size(scenario, view, sizes.getValue("4x4"))
+                size(scenario, view, tabbed.getValue("s21-4x4"))
                 settle(scenario, view)
-                var before = ""
-                scenario.onActivity { before = describe(view) }
-                app.show(held.first, servers = if (state.startsWith("two-servers")) 2 else 1)
-                runBlocking { app.store.update("t1") { held.second } }
-                runBlocking { app.widgets.redrawWidgets() }
-                // The drawing of the state before must not be taken for this one's.
-                val end = System.currentTimeMillis() + 15_000
-                var now = before
-                while (now == before && System.currentTimeMillis() < end) {
-                    Thread.sleep(100)
-                    scenario.onActivity { now = describe(view) }
+                changed(scenario, view, "$look $state", problems.takeIf { state != "no-server" }) {
+                    app.show(held.first, servers = if (state.startsWith("two-servers")) 2 else 1)
+                    app.widgets.bindings.showTab(id, WidgetTab.OVERVIEW)
+                    app.store.update("t1") { held.second }
+                    app.widgets.redrawWidgets()
                 }
-                if (now == before && state != "no-server") problems += "$look $state: nothing new was drawn"
-                for ((name, dp) in sizes) {
-                    var at = ""
-                    scenario.onActivity { at = words(view) }
-                    size(scenario, view, dp)
-                    // Before Android 12 the launcher holds one size, and Glance draws the next one after the resize.
-                    // Two sizes may draw the same words, so this waits for a change, but not for ever; the first
-                    // size comes after the 4x4, which always differs, and after a cold start, which takes its time.
-                    val until = System.currentTimeMillis() + (if (SDK >= 31) 0 else if (name == sizes.keys.first()) 20_000 else 2_500)
-                    while (System.currentTimeMillis() < until) {
-                        Thread.sleep(100)
-                        var now = ""
-                        scenario.onActivity { now = words(view) }
-                        if (now != at) break
-                    }
-                    // The size reached the app, which plans for it and draws again.
-                    val told = System.currentTimeMillis() + 5_000
-                    while (bindings.sizes(id).none { kotlin.math.abs(it.width.value - dp.first) < 1.5 } && System.currentTimeMillis() < told) Thread.sleep(50)
-                    if (bindings.sizes(id).none { kotlin.math.abs(it.width.value - dp.first) < 1.5 }) problems += "$look $state $name: the app was not told the size: ${bindings.sizes(id)}"
-                    Thread.sleep(500)
-                    settle(scenario, view)
-                    // Newly installed, the system hears of the app once more and puts its margin back: take it off again.
-                    var margin = 0
-                    scenario.onActivity { margin = view.paddingLeft }
-                    if (margin != 0) {
-                        size(scenario, view, dp)
-                        Thread.sleep(1_000)
+                for (tab in WidgetTab.entries) {
+                    // Without a summary there are no tabs.
+                    if (tab != WidgetTab.OVERVIEW && held.second?.body == null) continue
+                    if (tab != WidgetTab.OVERVIEW) {
+                        size(scenario, view, tabbed.getValue("s21-4x4"))
                         settle(scenario, view)
+                        changed(scenario, view, "$look $state $tab", problems) { app.widgets.showTab(id, tab) }
                     }
-                    scenario.onActivity { if (view.paddingLeft != 0) problems += "$look $state $name: the test's own margin is back" }
-                    val shot = File(out, "$state--$name.png")
-                    photograph(scenario, view, shot)
-                    pictures++
-                    scenario.onActivity { problems += (cutOff(view) + noTime(view, held.second)).map { "$look $state $name: $it" } }
+                    for ((name, dp) in sizesOf(state, tab)) {
+                        expected++
+                        var at = ""
+                        scenario.onActivity { at = words(view) }
+                        size(scenario, view, dp)
+                        // Before Android 12 the launcher holds one size, and Glance draws the next one after the resize.
+                        // Two sizes may draw the same words, so this waits for a change, but not for ever; the first
+                        // size comes after a cold start, which takes its time.
+                        val until = System.currentTimeMillis() + (if (SDK >= 31) 0 else if (pictures == 0) 20_000 else 1_500)
+                        while (System.currentTimeMillis() < until) {
+                            Thread.sleep(100)
+                            var now = ""
+                            scenario.onActivity { now = words(view) }
+                            if (now != at) break
+                        }
+                        // The size reached the app, which plans for it and draws again.
+                        val told = System.currentTimeMillis() + 5_000
+                        while (bindings.sizes(id).none { kotlin.math.abs(it.width.value - dp.first) < 1.5 && kotlin.math.abs(it.height.value - dp.second) < 1.5 } && System.currentTimeMillis() < told) Thread.sleep(50)
+                        if (bindings.sizes(id).none { kotlin.math.abs(it.width.value - dp.first) < 1.5 }) problems += "$look $state $name: the app was not told the size: ${bindings.sizes(id)}"
+                        Thread.sleep(600)
+                        settle(scenario, view)
+                        // Newly installed, the system hears of the app once more and puts its margin back: take it off again.
+                        var margin = 0
+                        scenario.onActivity { margin = view.paddingLeft }
+                        if (margin != 0) {
+                            size(scenario, view, dp)
+                            Thread.sleep(1_000)
+                            settle(scenario, view)
+                        }
+                        scenario.onActivity { if (view.paddingLeft != 0) problems += "$look $state $name: the test's own margin is back" }
+                        val shot = if (name in tabbed && held.second?.body != null) "$state--$name--${tab.ordinal + 1}-${tab.key}" else "$state--$name"
+                        photograph(scenario, view, File(out, "$shot.png"))
+                        pictures++
+                        scenario.onActivity { problems += (cutOff(view) + noTime(view, held.second)).map { "$look $shot: $it" } }
+                    }
                 }
             }
             scenario.onActivity { host.deleteHost() }
         }
         File(out, "problems.txt").writeText(problems.joinToString("\n"))
-        assertEquals("one picture of each size in each state", states().size * sizes.size, pictures)
+        assertEquals("one picture of each size in each state on each tab", expected, pictures)
         assertTrue("cut off:\n" + problems.joinToString("\n"), problems.isEmpty())
+    }
+
+    /** Does [change] and waits until something else is drawn: the picture of what was there before must not be taken for the new one's. */
+    private fun changed(scenario: ActivityScenario<HomeScreenActivity>, view: AppWidgetHostView, what: String, problems: MutableList<String>?, change: suspend () -> Unit): Long {
+        var before = ""
+        scenario.onActivity { before = describe(view) }
+        val start = System.currentTimeMillis()
+        runBlocking { change() }
+        var now = before
+        while (now == before && System.currentTimeMillis() < start + 15_000) {
+            Thread.sleep(30)
+            scenario.onActivity { now = describe(view) }
+        }
+        if (now == before) problems?.add("$what: nothing new was drawn")
+        return System.currentTimeMillis() - start
+    }
+
+    /**
+     * Real taps on real tabs, as the launcher passes them on: the tab opens
+     * from what is held, its list from the top, and another widget beside it
+     * stays where it was.
+     */
+    @Test
+    fun aTapOnATabOpensItOnThisWidgetAlone() {
+        val manager = AppWidgetManager.getInstance(app)
+        val provider = ComponentName(app, MusterWidgetReceiver::class.java)
+        instrumentation.uiAutomation.executeShellCommand("appwidget grantbind --package ${app.packageName} --user 0").use {
+            android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes()
+        }
+        val problems = mutableListOf<String>()
+        val took = mutableListOf<String>()
+        ActivityScenario.launch(HomeScreenActivity::class.java).use { scenario ->
+            lateinit var host: AppWidgetHost
+            lateinit var view: AppWidgetHostView
+            var ids = listOf<Int>()
+            val bindings = WidgetBindings(app)
+            val held = states().getValue("many")
+            app.show(held.first)
+            runBlocking { app.store.update("t1") { held.second } }
+            scenario.onActivity { a ->
+                host = AppWidgetHost(a, 2)
+                host.deleteHost()
+                ids = List(2) { host.allocateAppWidgetId().also { id -> assertTrue(manager.bindAppWidgetIdIfAllowed(id, provider)); bindings.choose(id, "t1") } }
+                host.startListening()
+                view = host.createView(a, ids[0], manager.getAppWidgetInfo(ids[0]))
+                a.root.addView(view)
+            }
+            size(scenario, view, tabbed.getValue("s21-4x3"))
+            runBlocking { app.widgets.redrawWidgets() }
+            val until = System.currentTimeMillis() + 30_000
+            while (tab(scenario, view, "Sessions") == null && System.currentTimeMillis() < until) Thread.sleep(200)
+            settle(scenario, view)
+            for (name in listOf("Sessions", "Chief", "Pages", "Asks", "Overview", "Sessions")) {
+                val target = checkNotNull(tab(scenario, view, name)) { "no tab $name" }
+                took += name + " " + changed(scenario, view, name, problems) { scenario.onActivity { target.performClick() } } + " ms"
+                settle(scenario, view)
+                scenario.onActivity {
+                    walk(view) { v ->
+                        if (v is AbsListView) {
+                            if (v.firstVisiblePosition != 0) problems += "$name opens in the middle of its list: ${v.firstVisiblePosition}"
+                            // Left scrolled down, for the next one to start at its top all the same.
+                            v.setSelection(12)
+                        }
+                    }
+                }
+                Thread.sleep(300)
+                assertEquals(name.lowercase(), bindings.tab(ids[0]).key)
+                assertEquals("the widget beside it", WidgetTab.OVERVIEW, bindings.tab(ids[1]))
+            }
+            scenario.onActivity { host.deleteHost() }
+        }
+        File(out, "tab-times.txt").writeText(took.joinToString("\n"))
+        assertTrue(problems.joinToString("\n"), problems.isEmpty())
+    }
+
+    /** The view that is the tab [name], by what a screen reader says of it. */
+    private fun tab(scenario: ActivityScenario<HomeScreenActivity>, host: View, name: String): View? {
+        var found: View? = null
+        scenario.onActivity { walk(host) { v -> if (v.contentDescription?.startsWith("$name tab") == true && v.hasOnClickListeners()) found = v } }
+        return found
     }
 
     private fun size(scenario: ActivityScenario<HomeScreenActivity>, view: AppWidgetHostView, dp: Pair<Int, Int>) = scenario.onActivity { a ->

@@ -33,6 +33,9 @@ class MusterWidgetManifestTest {
         assertEquals("0", a["updatePeriodMillis"])
         assertEquals("horizontal|vertical", a["resizeMode"])
         assertEquals("reconfigurable", a["widgetFeatures"])
+        // Placed at the smallest size that has the tabs, a heading and the whole overview; it may be made as small as before.
+        assertEquals("4x3", a["targetCellWidth"] + "x" + a["targetCellHeight"])
+        assertEquals("110dp x 40dp", a["minResizeWidth"] + " x " + a["minResizeHeight"])
     }
 
     /** What changes something is a screen that prompts; no exported way in can reach it. */

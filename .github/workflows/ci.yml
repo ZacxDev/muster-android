@@ -109,20 +109,29 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Android 15: wallpaper colours, all sizes sent at once.
+          # Android 15: all sizes sent at once. Each tab at each size makes many
+          # pictures, so the looks are spread over more emulators.
           - api: 35
             target: google_apis
             part: a
-            looks: light dark
+            looks: dark light
           - api: 35
             target: google_apis
             part: b
-            looks: large largest rtl
-          # Android 11, the oldest supported: the app's own colours, no stretching.
+            looks: large rtl
+          - api: 35
+            target: google_apis
+            part: c
+            looks: largest
+          # Android 11, the oldest supported: one size at a time.
           - api: 30
             target: google_apis
             part: a
-            looks: light dark largest
+            looks: dark
+          - api: 30
+            target: google_apis
+            part: b
+            looks: largest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

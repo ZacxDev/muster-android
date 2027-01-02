@@ -96,7 +96,21 @@ class ShellRefreshLayout(
         webView.reload()
     }
 
+    /**
+     * A page opened by a tap from outside is on its way and there is nothing
+     * to show yet: the same spinner, until the page finished. Posted, because
+     * SwipeRefreshLayout places its spinner only once it has been laid out.
+     */
+    fun showLoading() {
+        handler.postDelayed(timeout, TIMEOUT_MS)
+        post { if (!finished) isRefreshing = true }
+    }
+
+    /** A page has finished in this layout: nothing is being waited for. */
+    private var finished = false
+
     private fun stopSpinner() {
+        finished = true
         handler.removeCallbacks(timeout)
         isRefreshing = false
     }

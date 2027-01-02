@@ -101,7 +101,7 @@ fun StatusBanner(records: Flow<DeviceRecord>, keyInvalidated: suspend () -> Bool
     LaunchedEffect(r.keyKind) { invalid = keyInvalidated() }
     val text = when {
         !r.paired -> null
-        invalid -> "Re-confirm this phone: its step-up key is gone (a new fingerprint or face was enrolled). Open Account → Devices and tap Pair this phone."
+        invalid -> "Re-confirm this phone: its step-up key is gone (how this phone is unlocked was changed). Open Account → Devices and tap Pair this phone."
         r.pushStatus in setOf(PushStatus.HOST_MISMATCH, PushStatus.NO_DISTRIBUTOR, PushStatus.REFUSED, PushStatus.UNREGISTERED) -> r.pushNote
         else -> null
     } ?: return
@@ -153,7 +153,7 @@ fun PhoneSettingsScreen(
                 )
                 r.keyNote?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 if (invalid) {
-                    Text("Re-confirm this phone: its step-up key is gone (a new fingerprint or face was enrolled).", style = MaterialTheme.typography.bodySmall)
+                    Text("Re-confirm this phone: its step-up key is gone (how this phone is unlocked was changed).", style = MaterialTheme.typography.bodySmall)
                 }
                 Line("Push", r.pushStatus.name.lowercase().replace('_', ' '))
                 r.pushNote?.let { Text(it, style = MaterialTheme.typography.bodySmall) }

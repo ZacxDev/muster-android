@@ -69,6 +69,21 @@ class ShellRefreshLayoutTest {
         assertSame(wv, layout.getChildAt(layout.childCount - 1))
     }
 
+    /** A page opened by a tap shows that it is on its way, until it finished; one that finished at once never spins. */
+    @Test
+    fun aTappedPageShowsThatItIsLoading() {
+        layout.showLoading()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertTrue(layout.isRefreshing)
+        layout.onPageFinished()
+        assertFalse(layout.isRefreshing)
+        val quick = ShellRefreshLayout(activity, WebView(activity))
+        quick.showLoading()
+        quick.onPageFinished()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertFalse(quick.isRefreshing)
+    }
+
     /**
      * 🔴 The probe arrives after the DOWN. SwipeRefreshLayout records the
      * pointer at DOWN only if the child "cannot scroll up" then, so a gate

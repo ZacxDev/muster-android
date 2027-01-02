@@ -5,12 +5,18 @@
     <string name="widget_sample_line">Which header should the new page use?</string>
     <string name="widget_sample_option_a">Compact</string>
     <string name="widget_sample_option_b">With photo</string>
-    <string name="widget_sample_position">1 of 2 · 12 min</string>
-    <string name="widget_sample_counts">5 working · 3 finished</string>
     <string name="widget_sample_who_2">Invoice export</string>
     <string name="widget_sample_line_2">Approve the plan?</string>
     <string name="widget_sample_agent_1">Search speed-up</string>
     <string name="widget_sample_agent_2">Photo upload fix</string>
     <string name="widget_sample_agent_3">Docs refresh</string>
-    <string name="widget_sample_agent_4">Login page</string>
+    <string name="widget_sample_work_1">Move the photos to the new store</string>
+    <string name="widget_sample_work_2">Weekly numbers</string>
+    <string name="widget_sample_page_1">Launch checklist</string>
+    <!-- The still preview of Android 12 to 14. -->
+    <string name="widget_sample_asks">2 need you</string>
+    <string name="widget_sample_sessions">5 working</string>
+    <string name="widget_sample_chief">7 in flight</string>
+    <string name="widget_sample_pages">Launch checklist</string>
+    <string name="widget_sample_page_age">5 min ago</string>
 </resources>

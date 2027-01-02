@@ -1,15 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The widget picker's picture on Android 11, which cannot inflate a layout:
-     a question, two answers and a line of counts, as shapes. -->
+     five tabs and the overview's four lines, as shapes. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="276dp" android:height="180dp"
-    android:viewportWidth="276" android:viewportHeight="180">
-    <path android:fillColor="@color/widget_background" android:pathData="M20,0H256a20,20 0 0 1 20,20V160a20,20 0 0 1 -20,20H20a20,20 0 0 1 -20,-20V20a20,20 0 0 1 20,-20z" />
-    <path android:fillColor="@color/widget_text" android:pathData="M22,20H112a5,5 0 0 1 0,10H22a5,5 0 0 1 0,-10z" />
-    <path android:fillColor="@color/widget_text_dim" android:pathData="M212,21H254a4,4 0 0 1 0,8H212a4,4 0 0 1 0,-8z" />
-    <path android:fillColor="@color/widget_text" android:pathData="M22,46H230a5,5 0 0 1 0,10H22a5,5 0 0 1 0,-10z" />
-    <path android:fillColor="@color/widget_text" android:pathData="M22,66H140a5,5 0 0 1 0,10H22a5,5 0 0 1 0,-10z" />
-    <path android:fillColor="@color/widget_accent" android:pathData="M30,94H120a14,14 0 0 1 14,14V126a14,14 0 0 1 -14,14H30a14,14 0 0 1 -14,-14V108a14,14 0 0 1 14,-14z" />
-    <path android:fillColor="@color/widget_button" android:pathData="M156,94H246a14,14 0 0 1 14,14V126a14,14 0 0 1 -14,14H156a14,14 0 0 1 -14,-14V108a14,14 0 0 1 14,-14z" />
-    <path android:fillColor="@color/widget_text_dim" android:pathData="M20,154H130a4,4 0 0 1 0,8H20a4,4 0 0 1 0,-8z" />
+    android:width="276dp" android:height="300dp"
+    android:viewportWidth="276" android:viewportHeight="300">
+    <path android:fillColor="@color/widget_s1" android:pathData="M20,0H256a20,20 0 0 1 20,20V280a20,20 0 0 1 -20,20H20a20,20 0 0 1 -20,-20V20a20,20 0 0 1 20,-20z" />
+    <path android:fillColor="@color/widget_accent" android:pathData="M29.0,18H37.0a7.0,7.0 0 0 1 0,14H29.0a7.0,7.0 0 0 1 0,-14z" />
+    <path android:fillColor="@color/widget_fg2" android:pathData="M81.0,18H89.0a7.0,7.0 0 0 1 0,14H81.0a7.0,7.0 0 0 1 0,-14z" />
+    <path android:fillColor="@color/widget_fg2" android:pathData="M133.0,18H141.0a7.0,7.0 0 0 1 0,14H133.0a7.0,7.0 0 0 1 0,-14z" />
+    <path android:fillColor="@color/widget_fg2" android:pathData="M185.0,18H193.0a7.0,7.0 0 0 1 0,14H185.0a7.0,7.0 0 0 1 0,-14z" />
+    <path android:fillColor="@color/widget_fg2" android:pathData="M237.0,18H245.0a7.0,7.0 0 0 1 0,14H237.0a7.0,7.0 0 0 1 0,-14z" />
+    <path android:fillColor="@color/widget_line" android:pathData="M0,52H276V53H0z" />
+    <path android:fillColor="@color/widget_fg2" android:pathData="M24.0,80H24.0a8.0,8.0 0 0 1 0,16H24.0a8.0,8.0 0 0 1 0,-16z" />
+    <path android:fillColor="@color/widget_accent" android:pathData="M50.0,82H108.0a6.0,6.0 0 0 1 0,12H50.0a6.0,6.0 0 0 1 0,-12z" />
+    <path android:fillColor="@color/widget_muted" android:pathData="M129.0,83H229.0a5.0,5.0 0 0 1 0,10H129.0a5.0,5.0 0 0 1 0,-10z" />
+    <path android:fillColor="@color/widget_fg2" android:pathData="M24.0,134H24.0a8.0,8.0 0 0 1 0,16H24.0a8.0,8.0 0 0 1 0,-16z" />
+    <path android:fillColor="@color/widget_fg" android:pathData="M50.0,136H112.0a6.0,6.0 0 0 1 0,12H50.0a6.0,6.0 0 0 1 0,-12z" />
+    <path android:fillColor="@color/widget_muted" android:pathData="M133.0,137H219.0a5.0,5.0 0 0 1 0,10H133.0a5.0,5.0 0 0 1 0,-10z" />
+    <path android:fillColor="@color/widget_fg2" android:pathData="M24.0,188H24.0a8.0,8.0 0 0 1 0,16H24.0a8.0,8.0 0 0 1 0,-16z" />
+    <path android:fillColor="@color/widget_fg" android:pathData="M50.0,190H98.0a6.0,6.0 0 0 1 0,12H50.0a6.0,6.0 0 0 1 0,-12z" />
+    <path android:fillColor="@color/widget_muted" android:pathData="M119.0,191H229.0a5.0,5.0 0 0 1 0,10H119.0a5.0,5.0 0 0 1 0,-10z" />
+    <path android:fillColor="@color/widget_fg2" android:pathData="M24.0,242H24.0a8.0,8.0 0 0 1 0,16H24.0a8.0,8.0 0 0 1 0,-16z" />
+    <path android:fillColor="@color/widget_fg" android:pathData="M50.0,244H156.0a6.0,6.0 0 0 1 0,12H50.0a6.0,6.0 0 0 1 0,-12z" />
+    <path android:fillColor="@color/widget_muted" android:pathData="M177.0,245H211.0a5.0,5.0 0 0 1 0,10H177.0a5.0,5.0 0 0 1 0,-10z" />
 </vector>

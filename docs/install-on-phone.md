@@ -122,7 +122,7 @@ Menu (☰) → **Account** → **Devices** → **Pair this phone** → **Pair**.
 - The app creates its step-up key and redeems the one-time code. Then, on
   Android 13 and later, it asks to allow notifications: allow them.
 - The "Paired" dialog says what kind of phone this is:
-  - "Its actions will ask for your biometric every time": a biometric key on
+  - "It will ask you to confirm every action": a biometric key on
     secure hardware. This is what a phone with a fingerprint or face should
     show.
   - "This phone's keystore is software-only … It is paired read-only": what

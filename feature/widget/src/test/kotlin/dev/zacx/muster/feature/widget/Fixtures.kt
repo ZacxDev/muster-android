@@ -60,9 +60,12 @@ internal fun body(
     detail: String = "summary",
     v: Int = 1,
     links: String = "null",
+    /** What is asked for by name; null: the server is older than that and leaves it out. */
+    work: String? = """{"total":7,"items":$WORK}""",
+    pages: String? = """{"total":12,"items":$PAGES}""",
 ) = """{"v":$v,"as_of":"2026-01-05T14:32:05Z","detail":"$detail","partial":$partial,
     "counts":{"needs_you":$needs,"working":$working,"finished":$finished,"quiet":$quiet},
-    "decisions":$decisions,"agents":$agents,"chief":$chief,"links":$links}"""
+    "decisions":$decisions,"agents":$agents,"chief":$chief,"links":$links${work?.let { ",\"chief_work\":$it" }.orEmpty()}${pages?.let { ",\"pages\":$it" }.orEmpty()}}"""
 
 internal const val ASK = """{"id":"ask:2164","who":"Shop redesign","line":"Which header should the new page use?",
     "since":"2026-01-05T14:20:00Z","path":"/asks/2164","answer":{"ask":2164,"options":["Compact","With photo"]}}"""
@@ -72,6 +75,17 @@ internal const val AGENTS = """[
     {"id":"s:2","name":"Photo upload fix","state":"working","since":"2026-01-05T14:13:00Z","path":"/s/2"},
     {"id":"s:3","name":"Docs refresh","state":"quiet","since":"2026-01-05T12:30:00Z","path":"/s/3"},
     {"id":"s:4","name":"Login page","state":"finished","since":"2026-01-05T13:50:00Z","path":"/s/4"}]"""
+
+internal const val WORK = """[
+    {"id":"w:1","title":"Move the photos to the new store","state":"working","who":"Photo upload fix","since":"2026-01-05T14:10:00Z","path":"/tasks/1"},
+    {"id":"w:2","title":"Compare three hosts","state":"waiting","who":"Research","since":"2026-01-05T13:42:00Z","path":"/tasks/2"},
+    {"id":"w:3","title":"Weekly numbers","state":"queued","who":"","since":"2026-01-05T12:32:00Z","path":"/tasks/3"},
+    {"id":"w:4","title":"Login page","state":"finished","who":"Login page","since":"2026-01-05T11:32:00Z","path":"/tasks/4"},
+    {"id":"w:5","title":"Something newer","state":"dreaming","who":"Research","since":"2026-01-05T11:00:00Z","path":"/tasks/5"}]"""
+internal const val PAGES = """[
+    {"id":"31","title":"Launch checklist","updated_at":"2026-01-05T14:27:00Z","path":"/pages/31/view"},
+    {"id":"30","title":"Three hosts compared","updated_at":"2026-01-05T12:10:00Z","path":"/pages/30/view"},
+    {"id":"29","title":"Photo store: what changes","updated_at":"2026-01-03T09:00:00Z","path":"/pages/29/view"}]"""
 
 internal const val REASON = "The old header hides the search on small screens, and half of the visitors use one."
 
@@ -122,12 +136,28 @@ internal fun everyState(): Map<String, WidgetView> = linkedMapOf(
     "sending" to view(snapshot(body(), note = AnswerNote(2164, AnswerNote.State.SENDING, at = NOW))),
     "sent" to view(snapshot(body(), note = AnswerNote(2164, AnswerNote.State.SENT, at = NOW))),
     "failed" to view(snapshot(body(), note = AnswerNote(2164, AnswerNote.State.FAILED, "Not sent: muster could not be reached. Tap the button again.", NOW))),
+    "older-server" to view(snapshot(body(work = null, pages = null))),
+    "areas-unknown" to view(snapshot(body(work = "null", pages = "null"))),
+    "areas-empty" to view(snapshot(body(work = """{"total":0,"items":[]}""", pages = """{"total":0,"items":[]}""", chief = """{"unread":0,"path":"/agents/1"}"""))),
+    "areas-empty-old" to view(snapshot(body(needs = "0", working = "0", quiet = "0", finished = "0", decisions = "[]", agents = "[]", work = """{"total":0,"items":[]}""", pages = """{"total":0,"items":[]}"""), age = 5 * HOUR)),
+    "raw-names" to view(
+        snapshot(
+            body(
+                needs = "1", decisions = """[{"id":"ask:1","who":"## Finding (measured today)\nand more","line":"Go on?","path":"/asks/1"}]""",
+                agents = """[{"id":"1","name":"**Search**  speed-up\n- one","state":"working","path":"/s/1"}]""",
+                work = """{"total":1,"items":[{"id":"1","title":"### Plan `b`","state":"working","who":"> quoted","path":"/tasks/1"}]}""",
+                pages = """{"total":1,"items":[{"id":"1","title":"# Notes","updated_at":"2026-01-05T14:27:00Z","path":"/pages/1/view"}]}""",
+            ),
+        ),
+    ),
     "many" to view(
         snapshot(
             body(
                 decisions = (1..10).joinToString(",", "[", "]") { """{"id":"$it","who":"Agent $it","line":"Question $it?","path":"/asks/$it"}""" },
                 agents = (1..30).joinToString(",", "[", "]") { """{"id":"$it","name":"Agent $it","state":"${if (it > 20) "finished" else "working"}","since":"2026-01-05T13:28:00Z","path":"/s/$it"}""" },
-                needs = "14", working = "20", finished = "10",
+                needs = "14", working = "20", finished = "10", quiet = "0",
+                work = (1..40).joinToString(",", """{"total":41,"items":[""", "]}") { """{"id":"$it","title":"Item $it","state":"working","who":"Agent $it","path":"/tasks/$it"}""" },
+                pages = (1..40).joinToString(",", """{"total":120,"items":[""", "]}") { """{"id":"$it","title":"Page $it","updated_at":"2026-01-05T13:28:00Z","path":"/pages/$it/view"}""" },
             ),
         ),
     ),

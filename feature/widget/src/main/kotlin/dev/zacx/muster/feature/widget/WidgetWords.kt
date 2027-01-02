@@ -2,7 +2,6 @@ package dev.zacx.muster.feature.widget
 
 import android.content.Context
 import android.content.res.Configuration
-import android.text.TextUtils
 import android.text.format.DateFormat
 import dev.zacx.muster.core.model.PhoneSummary
 import java.text.SimpleDateFormat
@@ -22,20 +21,12 @@ internal class WidgetWords(phone: Context) {
     /** The launcher writes a running time with the PHONE's digits: only when those are the words' too. */
     val canRun: Boolean = String.format(phone.resources.configuration.locales[0], "%d", 1234567890L) == String.format(locale, "%d", 1234567890L)
 
-    /**
-     * Days and times are in the PHONE's language, "Do 18:12" on a German one,
-     * unless that is written with other digits or in the other direction than
-     * the words around it: then in the words' own.
-     */
-    private val times: Locale = phone.resources.configuration.locales[0].takeIf {
-        canRun && TextUtils.getLayoutDirectionFromLocale(it) == TextUtils.getLayoutDirectionFromLocale(locale)
-    } ?: locale
-
     private fun s(id: Int, vararg a: Any) = context.getString(id, *a)
 
     fun text(id: Int, vararg a: Any): String = s(id, *a)
 
-    private fun format(at: Long, skeleton: String) = SimpleDateFormat(DateFormat.getBestDateTimePattern(times, skeleton), times).format(Date(at))
+    /** 🔴 Days and times in the language of the words around them, never the phone's: "Updated vie, 8:18 p. m." is neither. */
+    private fun format(at: Long, skeleton: String) = SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, skeleton), locale).format(Date(at))
 
     fun sameDay(a: Long, b: Long): Boolean {
         val zone = ZoneId.systemDefault()
@@ -124,37 +115,96 @@ internal class WidgetWords(phone: Context) {
 
     fun more(n: Int): String = context.resources.getQuantityString(R.plurals.widget_more_need_you, n, n)
 
-    /** "3 finished", and how many of them today when every one is listed with its time. */
-    fun finishedTitle(v: WidgetView): String {
-        val sum = v.summary ?: return ""
-        val n = sum.counts.finished ?: return s(R.string.widget_finished)
-        val listed = sum.agents.filter { it.state == PhoneSummary.AgentState.FINISHED }
-        val today = listed.count { a -> a.since?.let { sameDay(v.local(it), v.now) } == true }
-        return when {
-            listed.size != n || today == 0 || listed.any { it.since == null } -> s(R.string.widget_count_named, n, s(R.string.widget_finished))
-            today == n -> s(R.string.widget_finished_today, n)
-            else -> s(R.string.widget_finished_some_today, n, today)
+    fun tab(t: WidgetTab): String = s(
+        when (t) {
+            WidgetTab.OVERVIEW -> R.string.widget_tab_overview
+            WidgetTab.CHIEF -> R.string.widget_tab_chief
+            WidgetTab.SESSIONS -> R.string.widget_tab_sessions
+            WidgetTab.ASKS -> R.string.widget_tab_asks
+            WidgetTab.PAGES -> R.string.widget_tab_pages
+        },
+    )
+
+    /** What a tab's count counts: "5 working · 1 quiet". null: not known, or an old "none", which is not a none now. */
+    private fun counted(v: WidgetView, t: WidgetTab): String? {
+        val n = v.count(t) ?: return null
+        if (n == 0 && v.uncertain) return null
+        return when (t) {
+            WidgetTab.OVERVIEW -> null
+            WidgetTab.CHIEF -> named(n, R.string.widget_in_flight)
+            WidgetTab.SESSIONS -> {
+                val quiet = v.summary?.counts?.quiet ?: 0
+                listOfNotNull(named(n - quiet, R.string.widget_working), if (quiet > 0) named(quiet, R.string.widget_quiet) else null).joinToString(" · ")
+            }
+            WidgetTab.ASKS -> headline(v)
+            WidgetTab.PAGES -> context.resources.getQuantityString(R.plurals.widget_pages_count, n, n)
         }
     }
+
+    fun tabSpoken(v: WidgetView, t: WidgetTab): String {
+        val says = counted(v, t)?.let { s(R.string.widget_tab_spoken_count, tab(t), it) } ?: s(R.string.widget_tab_spoken, tab(t))
+        return if (v.tab == t) s(R.string.widget_tab_spoken_here, says) else says
+    }
+
+    /** A count on a tab, with muster's own stop at 99 (internal/ui/nav_tabs.go, navTabCount). */
+    fun badge(n: Int): String = if (n > 99) s(R.string.widget_tab_many) else number(n)
+
+    /** What stands over a tab's rows: the first way to say it that [fits], at the last its name. Never a sentence cut short. */
+    fun title(v: WidgetView, t: WidgetTab, fits: (String) -> Boolean): String {
+        val ways = when (t) {
+            WidgetTab.OVERVIEW -> listOfNotNull(v.server, v.serverShort).ifEmpty { listOf(s(R.string.widget_name)) }
+            WidgetTab.ASKS -> if (v.headline == WidgetView.Headline.Unknown) emptyList() else listOf(headline(v), headline(v, short = true))
+            WidgetTab.SESSIONS -> counted(v, t)?.let { all -> listOf(all, all.substringBefore(" · ")) }.orEmpty()
+            else -> listOfNotNull(counted(v, t))
+        }
+        return ways.firstOrNull(fits) ?: if (t == WidgetTab.OVERVIEW) ways.last() else tab(t)
+    }
+
+    /** What a tab with no rows says. 🔴 "Nothing" only as the server's own word at a read that was good and recent. */
+    fun empty(v: WidgetView, t: WidgetTab): String {
+        val sum = v.summary ?: return ""
+        val area = when (t) {
+            WidgetTab.CHIEF -> sum.chiefWork
+            WidgetTab.PAGES -> sum.pages
+            else -> null
+        }
+        val n = v.count(t)
+        return when {
+            area == PhoneSummary.Area.NotServed -> s(R.string.widget_area_old)
+            t == WidgetTab.ASKS -> headline(v)
+            n == null -> s(if (sum.partial) R.string.widget_area_failed else R.string.widget_area_unknown)
+            n > 0 -> counted(v, t).orEmpty()
+            v.uncertain -> s(R.string.widget_was_none, stamp(v.readAt, v.now))
+            t == WidgetTab.CHIEF -> s(R.string.widget_no_work)
+            t == WidgetTab.PAGES -> s(R.string.widget_no_pages)
+            else -> s(R.string.widget_no_agents)
+        }
+    }
+
+    fun messages(n: Int): String = context.resources.getQuantityString(R.plurals.widget_chief_messages, n, n)
+
+    /** muster's words on a row of its Pages (internal/ui/page_rows.go). */
+    fun updated(ms: Long): String = if (ms < 60_000) s(R.string.widget_updated_now) else s(R.string.widget_updated_ago, ago(ms))
+
+    /** null: a state this app does not know, of which it says nothing. */
+    fun workState(state: PhoneSummary.WorkState): String? = when (state) {
+        PhoneSummary.WorkState.WORKING -> s(R.string.widget_working)
+        PhoneSummary.WorkState.WAITING -> s(R.string.widget_waiting_state)
+        PhoneSummary.WorkState.QUEUED -> s(R.string.widget_queued)
+        PhoneSummary.WorkState.FINISHED -> s(R.string.widget_finished)
+        PhoneSummary.WorkState.OTHER -> null
+    }
+
+    /** [s] at the beginning of a line. */
+    fun capital(s: String): String = s.replaceFirstChar { it.titlecase(locale) }
 
     fun countNamed(n: Int?, word: Int): String = if (n == null) s(R.string.widget_count_unknown, s(word)) else s(R.string.widget_count_named, n, s(word))
 
     /**
-     * "5 working · 3 finished · 1 quiet". A count that is not known is left
-     * out when its feature is off, and marked when it could not be read.
+     * "5 working" and "3 finished", one to a line, for a narrow widget. A count
+     * that is not known is left out when its feature is off, and marked when it
+     * could not be read.
      */
-    fun counts(v: WidgetView, quiet: Boolean = false): String {
-        val sum = v.summary ?: return ""
-        val c = sum.counts
-        return listOfNotNull(
-            c.working to R.string.widget_working,
-            c.finished to R.string.widget_finished,
-            (c.quiet to R.string.widget_quiet).takeIf { quiet && (c.quiet ?: 0) > 0 },
-        ).filter { it.first != null || sum.partial }
-            .joinToString(" · ") { (n, word) -> named(n, word) }
-    }
-
-    /** The same, one to a line, for a narrow widget. */
     fun countLines(v: WidgetView): List<String> {
         val sum = v.summary ?: return emptyList()
         return listOf(sum.counts.working to R.string.widget_working, sum.counts.finished to R.string.widget_finished)

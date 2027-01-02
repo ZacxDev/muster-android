@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- muster's own glyph: web/badge-src/ask.svg. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="20dp" android:height="20dp"
+    android:viewportWidth="96" android:viewportHeight="96">
+    <path android:strokeColor="@color/widget_fg2" android:strokeWidth="8"
+        android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M33,34A15,15 0 1 1 55,47C50,50 48,53 48,60" />
+    <path android:fillColor="@color/widget_fg2" android:pathData="M42,77a6,6 0 1 0 12,0a6,6 0 1 0 -12,0z" />
+</vector>

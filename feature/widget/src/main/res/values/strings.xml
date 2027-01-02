@@ -6,7 +6,46 @@
          it too, whatever the phone's language: English words with another
          script's digits are hard to read. A translation sets its own. -->
     <string name="widget_text_language" translatable="false">en</string>
-    <string name="widget_description">See what needs you and what your agents are doing. Make it bigger to do more.</string>
+    <string name="widget_description">What needs you, what is working, what your chief has in flight and your latest pages, each on its own tab.</string>
+
+    <!-- The tabs. -->
+    <string name="widget_tab_overview">Overview</string>
+    <string name="widget_tab_chief">Chief</string>
+    <string name="widget_tab_sessions">Sessions</string>
+    <string name="widget_tab_asks">Asks</string>
+    <string name="widget_tab_pages">Pages</string>
+    <string name="widget_tab_spoken">%1$s tab</string>
+    <string name="widget_tab_spoken_count">%1$s tab, %2$s</string>
+    <string name="widget_tab_spoken_here">%1$s, selected</string>
+    <string name="widget_tab_many" translatable="false">99+</string>
+
+    <!-- What a tab holds. -->
+    <string name="widget_in_flight">in flight</string>
+    <plurals name="widget_pages_count">
+        <item quantity="one">%1$d page</item>
+        <item quantity="other">%1$d pages</item>
+    </plurals>
+    <string name="widget_waiting_state">waiting</string>
+    <string name="widget_queued">queued</string>
+    <string name="widget_quiet_for">Quiet for %1$s</string>
+    <string name="widget_updated_ago">Updated %1$s ago</string>
+    <string name="widget_updated_now">Updated just now</string>
+    <string name="widget_see_all">See all %1$d</string>
+    <string name="widget_see_all_unknown">See all</string>
+    <plurals name="widget_chief_messages">
+        <item quantity="one">%1$d new message from your chief</item>
+        <item quantity="other">%1$d new messages from your chief</item>
+    </plurals>
+
+    <!-- A tab with no rows, and why. 🔴 "Nothing" only when the server said so just now. -->
+    <string name="widget_no_work">Your chief has nothing in flight.</string>
+    <string name="widget_no_pages">No pages yet.</string>
+    <string name="widget_was_none">Nothing here on %1$s.</string>
+    <string name="widget_area_unknown">Not known. It may be turned off on your server.</string>
+    <string name="widget_area_failed">This could not be read just now.</string>
+    <string name="widget_area_unknown_short">not known</string>
+    <string name="widget_area_old">Your muster server needs an update to show this.</string>
+    <string name="widget_area_old_short">server needs an update</string>
 
     <!-- Counts. A count that is not known is drawn as this mark, never as 0. -->
     <string name="widget_unknown_mark">–</string>
@@ -33,7 +72,6 @@
     <string name="widget_clear_short">All clear</string>
     <string name="widget_was_clear_short">All clear on %1$s</string>
     <string name="widget_unknown">Can\'t tell if anything needs you</string>
-    <string name="widget_see_them">Open muster to see them.</string>
 
     <!-- One question. -->
     <string name="widget_position">%1$d of %2$d</string>
@@ -61,7 +99,6 @@
     <string name="widget_updating_since">Updating… · %1$s</string>
     <string name="widget_unreachable_since">Can\'t reach muster · %1$s</string>
     <string name="widget_unreachable_since_short">No answer · %1$s</string>
-    <string name="widget_partial">Some of this could not be read.</string>
     <string name="widget_refresh">Refresh</string>
 
     <!-- An answer that did not go, where the reason does not fit whole. -->
@@ -73,16 +110,9 @@
         <item quantity="one">%1$d more needs you</item>
         <item quantity="other">%1$d more need you</item>
     </plurals>
-    <string name="widget_finished_at">finished %1$s</string>
-    <string name="widget_finished_today">%1$d finished today</string>
-    <string name="widget_finished_some_today">%1$d finished · %2$d today</string>
-    <string name="widget_quiet_mark">%1$s · quiet for a while</string>
     <string name="widget_agent_spoken">%1$s, %2$s</string>
     <string name="widget_agent_spoken_since">%1$s, %2$s since %3$s</string>
-    <string name="widget_more">See all agents</string>
-    <string name="widget_no_agents">No agents are working.</string>
-    <string name="widget_chief">Chief</string>
-    <string name="widget_chief_new">Chief · %1$d new</string>
+    <string name="widget_no_agents">No sessions are working.</string>
     <string name="widget_new_task">New task</string>
     <string name="widget_numbers_only">This phone shows numbers only.</string>
     <string name="widget_change">Change</string>

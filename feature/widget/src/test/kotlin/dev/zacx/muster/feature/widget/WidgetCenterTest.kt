@@ -464,6 +464,29 @@ class WidgetCenterTest {
         assertEquals("and nothing is read", 0, seen.size)
     }
 
+    /** 🔴 A tap on a tab may come from a locked phone: this widget is drawn on it, from what is held, and no server is asked anything. */
+    @Test
+    fun aTabIsShownFromWhatIsHeldAndNothingElseHappens() = runBlocking {
+        place(context, 1, 2)
+        listOf(1, 2).forEach { center.bindings.choose(it, "t1") }
+        center.refresh("t1")
+        val before = center.view(1)
+        val requests = seen.size
+        drawn.clear()
+        jobs.clear()
+        center.showTab(1, WidgetTab.CHIEF)
+        settle()
+        assertEquals(listOf(listOf(1)), drawn)
+        assertEquals(before.copy(tab = WidgetTab.CHIEF, now = 0), center.view(1).copy(now = 0))
+        assertEquals("the other widget stays where it was", WidgetTab.OVERVIEW, center.view(2).tab)
+        assertEquals(requests, seen.size)
+        assertTrue(jobs.isEmpty() && later.isEmpty() && advertised.isEmpty())
+        // A widget that is not placed is none of ours.
+        center.showTab(9, WidgetTab.ASKS)
+        assertEquals(1, drawn.size)
+        assertEquals(WidgetTab.OVERVIEW, center.bindings.tab(9))
+    }
+
     /** After a resize ONE side draws: Glance itself up to Android 12, the app after it. Two at once mix their words up. */
     @Test
     @Config(sdk = [30, 31, 34])

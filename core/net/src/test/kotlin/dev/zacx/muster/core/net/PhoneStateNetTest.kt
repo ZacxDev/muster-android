@@ -42,6 +42,7 @@ class PhoneStateNetTest {
         assertEquals(DeviceApi.StateResult.Unchanged, api.state(token, "\"e1\""))
         val first = server.takeRequest()
         assertEquals("GET /api/device/state", first.method + " " + first.url.encodedPath)
+        assertEquals("include=chief_work,pages", first.url.encodedQuery)
         assertEquals("Bearer $token", first.headers["Authorization"])
         assertNull(first.headers["If-None-Match"])
         assertEquals("\"e1\"", server.takeRequest().headers["If-None-Match"])

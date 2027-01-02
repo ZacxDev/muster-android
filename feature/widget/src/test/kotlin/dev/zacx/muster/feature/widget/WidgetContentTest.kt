@@ -49,7 +49,8 @@ class WidgetContentTest {
     private fun scaled(f: Float): Context =
         base.createConfigurationContext(Configuration(base.resources.configuration).apply { fontScale = f })
 
-    private fun nodes(v: WidgetView, size: DpSize, font: Float = 1f, context: Context = scaled(font)): List<Emittable> {
+    private fun nodes(view: WidgetView, size: DpSize, font: Float = 1f, context: Context = scaled(font), tab: WidgetTab? = null): List<Emittable> {
+        val v = if (tab == null) view else view.copy(tab = tab)
         val out = mutableListOf<Emittable>()
         runGlanceAppWidgetUnitTest(20.seconds) {
             setContext(context)
@@ -76,24 +77,43 @@ class WidgetContentTest {
 
     private fun List<Emittable>.texts() = filterIsInstance<EmittableWithText>().map { it.text }
 
+    /** The layouts with tabs, and those without. */
+    private val tabbed = WidgetPlan.SIZES.filter { WidgetPlan.shapeOf(it) == WidgetPlan.Shape.TABS }
+    private val small = WidgetPlan.SIZES - tabbed.toSet()
+
+    /** Each tab of a layout that has them; for the others the one there is. */
+    private fun tabsOf(size: DpSize) = if (size in tabbed) WidgetTab.entries else listOf(WidgetTab.OVERVIEW)
+
     private fun each(font: List<Float> = listOf(1f, 1.3f, 2f), f: (String, WidgetView, DpSize, List<Emittable>) -> Unit) {
         var seen = 0
-        for (scale in font) for ((name, v) in everyState()) for (size in WidgetPlan.SIZES) {
-            val n = nodes(v, size, scale)
-            assertTrue("$name $size drew nothing", n.texts().any { it.isNotBlank() })
-            f("$name at ${size.width.value}x${size.height.value}, font $scale", v, size, n)
+        for (scale in font) for ((name, view) in everyState()) for (size in WidgetPlan.SIZES) for (tab in tabsOf(size)) {
+            val v = view.copy(tab = tab)
+            val n = drawn.getOrPut("$name $size $tab $scale") { nodes(v, size, scale) }
+            assertTrue("$name $size $tab drew nothing", n.texts().any { it.isNotBlank() })
+            f("$name, ${tab.key} at ${size.width.value}x${size.height.value}, font $scale", v, size, n)
             seen++
         }
-        assertEquals(font.size * everyState().size * WidgetPlan.SIZES.size, seen)
+        assertEquals(font.size * everyState().size * (small.size + tabbed.size * 5), seen)
+    }
+
+    private fun path(e: Emittable): String? = (e.action() as? StartActivityIntentAction)?.intent?.getStringExtra("path")
+
+    private fun paths(n: List<Emittable>) = n.mapNotNull(::path).toSet()
+
+    /** The element tagged [tag] and everything in it. */
+    private fun within(n: List<Emittable>, tag: String): List<Emittable> {
+        fun all(e: Emittable): List<Emittable> = listOf(e) + ((e as? EmittableWithChildren)?.children?.flatMap(::all) ?: emptyList())
+        return n.filter { it.tag() == tag }.flatMap(::all)
     }
 
     /**
      * 🔴 The security rule of the widget, over everything it can draw: a tap
-     * starts one of this app's screens or runs the refresh, which reads; and
+     * starts one of this app's screens, runs the refresh, which reads, or
+     * changes which tab is drawn; and
      * whatever changes something is the step-up screen, which prompts first.
      */
     @Test
-    fun noTapEverDoesAnythingButOpenAScreenOrRefresh() {
+    fun noTapEverDoesAnythingButOpenAScreenRefreshOrChangeTheTab() {
         var answers = 0
         each { where, v, _, n ->
             for (e in n) {
@@ -113,7 +133,7 @@ class WidgetContentTest {
                         "$where: ${a.intent}",
                         a.intent.action == opened || a.intent.component?.className in setOf(NewTaskActivity::class.java.name, WidgetConfigActivity::class.java.name),
                     )
-                    a is RunCallbackAction -> assertEquals(where, RefreshCallback::class.java, a.callbackClass)
+                    a is RunCallbackAction -> assertTrue(where, a.callbackClass == RefreshCallback::class.java || a.callbackClass == TabCallback::class.java)
                     else -> throw AssertionError("$where: a tap of an unknown kind: ${a::class.java.name}")
                 }
             }
@@ -142,15 +162,20 @@ class WidgetContentTest {
         assertTrue(lists > 0)
     }
 
-    /** 🔴 "Nothing needs you" only when the server said so, and just now. */
+    /** 🔴 "Nothing needs you" only when the server said so, and just now. The same for an empty tab. */
     @Test
     fun allClearIsOnlyEverTheServersOwnFreshWord() {
-        val clear = setOf(base.getString(R.string.widget_clear), base.getString(R.string.widget_clear_short))
-        val drew = mutableSetOf<String>()
-        for ((name, v) in everyState()) for (size in WidgetPlan.SIZES) {
-            if (nodes(v, size).texts().any { t -> clear.any { it in t } && " on " !in t }) drew += name
+        fun drew(vararg said: Int): Set<String> {
+            val clear = said.map(base::getString)
+            val out = mutableSetOf<String>()
+            each(listOf(1f)) { where, _, _, n -> if (n.texts().any { t -> clear.any { it in t } && " on " !in t }) out += where.substringBefore(',') }
+            return out
         }
-        assertEquals(setOf("clear", "clear-nobody-working", "clear-several-servers"), drew)
+        assertEquals(setOf("clear", "clear-nobody-working", "clear-several-servers"), drew(R.string.widget_clear, R.string.widget_clear_short))
+        assertEquals(setOf("areas-empty"), drew(R.string.widget_no_work))
+        assertEquals(setOf("areas-empty"), drew(R.string.widget_no_pages))
+        assertEquals(setOf("clear-nobody-working"), drew(R.string.widget_no_agents))
+        for (t in WidgetTab.entries - WidgetTab.OVERVIEW) assertTrue("$t", nodes(everyState().getValue("areas-empty-old"), WidgetPlan.LIST, tab = t).texts().any { " on Mon " in it || " on Jan " in it })
     }
 
     /**
@@ -160,26 +185,31 @@ class WidgetContentTest {
     @Test
     fun anOldAllClearIsNeverCutToAllClear() {
         var whole = 0
-        for (font in listOf(1f, 1.3f, 1.6f, 2f)) for (name in listOf("clear-old", "clear-unreachable")) for (size in WidgetPlan.SIZES) {
-            val e = nodes(everyState().getValue(name), size, font).firstOrNull { it.tag() == Tags.HEADLINE } as? EmittableWithText ?: continue
-            if ("clear" !in e.text.lowercase() && "nothing" !in e.text.lowercase()) continue
-            whole++
-            val width = if (WidgetPlan.shapeOf(size) == WidgetPlan.Shape.WIDE) (size.width.value - 24 - 12) / 2 else size.width.value - 24
-            val sp = e.style!!.fontSize!!.value
-            assertTrue("$name $size font $font: ${e.text}", AndroidTextFit(scaled(font)).lines(e.text, sp, width, bold = true) <= e.maxLines)
+        for (font in listOf(1f, 1.3f, 1.6f, 2f)) for (name in listOf("clear-old", "clear-unreachable")) for (size in WidgetPlan.SIZES) for (tab in tabsOf(size)) {
+            for (e in nodes(everyState().getValue(name), size, font, tab = tab).filterIsInstance<EmittableWithText>()) {
+                if ("clear" !in e.text.lowercase() && "nothing" !in e.text.lowercase()) continue
+                whole++
+                val room = size.width.value - when {
+                    e.tag() == Tags.HEADLINE && size in tabbed -> 12 + 2 * 48 + 16f
+                    size in tabbed && tab == WidgetTab.OVERVIEW -> 2 * 12 + 20 + 12f
+                    else -> 24f
+                }
+                val sp = e.style!!.fontSize!!.value
+                assertTrue("$name $size $tab font $font: ${e.text}", AndroidTextFit(scaled(font)).lines(e.text, sp, room, bold = true) <= e.maxLines)
+            }
         }
-        assertTrue(whole > 20)
+        assertTrue("$whole", whole > 20)
     }
 
     /** 🔴 A count that is not known is never a 0, in what is shown or in what is spoken. */
     @Test
     fun anUnknownCountIsNeverZero() {
-        for (name in listOf("unknown", "all-unknown", "features-off", "clear-old", "clear-unreachable")) {
+        for (name in listOf("unknown", "all-unknown", "features-off", "clear-old", "clear-unreachable", "areas-unknown", "areas-empty-old", "older-server")) {
             val v = everyState().getValue(name)
-            for (size in WidgetPlan.SIZES) {
-                val n = nodes(v, size)
+            for (size in WidgetPlan.SIZES) for (tab in tabsOf(size)) {
+                val n = nodes(v, size, tab = tab)
                 val said = n.texts() + n.mapNotNull { (it.sem(SemanticsProperties.ContentDescription) as? List<*>)?.joinToString() }
-                assertTrue("$name $size: $said", said.none { Regex("(^|[^0-9:.])0($|[^0-9:.])").containsMatchIn(it) })
+                assertTrue("$name $size $tab: $said", said.none { Regex("(^|[^0-9:.])0($|[^0-9:.])").containsMatchIn(it) })
             }
         }
         // "All clear at 8:32" is a time and no zero; the control: a confirmed nothing is a 0 in the strip.
@@ -204,23 +234,24 @@ class WidgetContentTest {
             val said = n.filterIsInstance<EmittableWithText>().filter { at in it.text || (at.length > 11 && ", " in at && it.text.endsWith(at.substringBefore(", "))) }
             assertTrue("$where: no '$at' in ${n.texts()}", said.isNotEmpty())
             val fit = AndroidTextFit(scaled(font))
-            val room = if (WidgetPlan.shapeOf(size) == WidgetPlan.Shape.WIDE) (size.width.value - 24 - 12) / 2 else size.width.value - 24
+            val room = size.width.value - if (size in tabbed && n.any { it.tag() == Tags.HEAD }) 12f + 48 * (1 + n.count { it.tag() == Tags.NEW_TASK }.coerceAtMost(1)) else 24f
             assertTrue("$where: '${said.map { it.text }}' is cut", said.any { e ->
                 val style = e.style!!
-                fit.lines(e.text, style.fontSize!!.value, room, bold = style.fontWeight == androidx.glance.text.FontWeight.Bold) <= e.maxLines
+                fit.lines(e.text, style.fontSize!!.value, room, bold = style.fontWeight == androidx.glance.text.FontWeight.Medium) <= e.maxLines
             })
             seen++
         }
-        assertTrue("$seen", seen > 500)
+        assertTrue("$seen", seen > 2000)
         // Also while it is being read again: the app may be stopped in the middle of that.
         val busy = everyState().getValue("clear").copy(refreshing = true)
         for (size in WidgetPlan.SIZES) assertTrue("$size", nodes(busy, size).texts().any { words().stamp(busy.readAt, busy.now) in it })
     }
 
     /**
-     * 🔴 The weekday is in the time from the first drawing on, in the phone's
-     * language and its own choice of 12 or 24 hours: nobody can add it to a
-     * widget that is no longer drawn. What is older has its date.
+     * 🔴 The weekday is in the time from the first drawing on, in the language
+     * of the words around it and the phone's own choice of 12 or 24 hours:
+     * nobody can add it to a widget that is no longer drawn. What is older has
+     * its date.
      */
     @Test
     fun theTimeSaysWhichDay() {
@@ -240,26 +271,21 @@ class WidgetContentTest {
             assertEquals("Mon 2:32 PM", said("clear", 130, 52))
             assertEquals("Updated Mon 2:32 PM", said("clear", 380, 52))
             assertEquals("Updated Jan 4, 8:32 AM", said("old", 276, 220))
+            assertEquals("Updated Mon 2:32 PM", said("clear", 375, 439, on("es-CO")))
             hours("24")
             assertEquals("Updated Mon 14:32", said("clear", 276, 220))
-            assertTrue(said("clear", 276, 220, on("de-DE")), Regex("Updated Mo\\.?,? 14:32").matches(said("clear", 276, 220, on("de-DE"))))
+            // 🔴 The owner's phone is set to Spanish (Colombia): "Updated vie, 8:18 p. m." was neither language.
+            for (tag in listOf("de-DE", "es-CO")) assertEquals(tag, "Updated Mon 14:32", said("clear", 276, 220, on(tag)))
             assertEquals("other digits: the words' own language", "Updated Mon 14:32", said("clear", 276, 220, on("ar-EG")).filter { it != '\u202A' && it != '\u202C' && it != '\u200F' })
-            assertTrue(nodes(everyState().getValue("clear-unreachable"), WidgetPlan.CARD).texts().any { it == "Nothing needed you on Mon 14:31" })
+            assertTrue(nodes(everyState().getValue("clear-unreachable"), WidgetPlan.CARD, tab = WidgetTab.ASKS).texts().any { it == "Nothing needed you on Mon 14:31" })
         } finally {
             java.util.TimeZone.setDefault(zone)
         }
     }
 
-    /** The low 4x2 keeps its counts beside the longer time. */
-    @Test
-    fun theCountsStayBesideTheTime() {
-        val n = real("ready", 260, 170)
-        assertTrue("${n.texts()}", "5 working · 3 finished" in n.texts())
-    }
-
     @Test
     fun timersStandStillWhenNothingIsCertain() {
-        val running = { name: String -> nodes(everyState().getValue(name), WidgetPlan.LIST).count { it::class.java.simpleName == "EmittableAndroidRemoteViews" } }
+        val running = { name: String -> nodes(everyState().getValue(name), WidgetPlan.LIST, tab = WidgetTab.SESSIONS).count { it::class.java.simpleName == "EmittableAndroidRemoteViews" } }
         assertEquals(2, running("ready"))
         assertEquals(0, running("old"))
         assertEquals(0, running("unreachable"))
@@ -268,16 +294,16 @@ class WidgetContentTest {
     /** With several servers every size says whose it is, and so does the confirmation. */
     @Test
     fun withSeveralServersItSaysWhich() {
-        for (name in listOf("ready-several-servers", "clear-several-servers", "old-several-servers")) for (size in WidgetPlan.SIZES) for (font in listOf(1f, 1.3f)) {
-            val n = nodes(everyState().getValue(name), size, font)
+        for (name in listOf("ready-several-servers", "clear-several-servers", "old-several-servers")) for (size in WidgetPlan.SIZES) for (tab in tabsOf(size)) for (font in listOf(1f, 1.3f)) {
+            val n = nodes(everyState().getValue(name), size, font, tab = tab)
             val said = n.any { it.tag() == Tags.SERVER && (it as EmittableWithText).text in setOf("a", "a.example.test") } || n.texts().any { it.endsWith(" · a") }
             // The one line at a large font has room for the time or the name; a screen reader gets both.
-            if (!(size == WidgetPlan.LINE && font > 1f)) assertTrue("$name $size $font: ${n.texts()}", said)
+            if (!(size == WidgetPlan.LINE && font > 1f)) assertTrue("$name $size $tab $font: ${n.texts()}", said)
         }
         // The two never run into each other.
         val foot = nodes(everyState().getValue("ready-several-servers"), WidgetPlan.SMALL)
         assertTrue(foot.any { it.tag() == Tags.SERVER } && "PaddingModifier" in foot.first { it.tag() == Tags.AGE }.modifier.toString())
-        val a = nodes(everyState().getValue("ready-several-servers"), WidgetPlan.CARD).first { it.tag() == Tags.ANSWER }.action() as StartActivityIntentAction
+        val a = nodes(everyState().getValue("ready-several-servers"), WidgetPlan.CARD, tab = WidgetTab.ASKS).first { it.tag() == Tags.ANSWER }.action() as StartActivityIntentAction
         assertEquals("a.example.test · Which header should the new page use?", a.intent.getStringExtra("dev.zacx.muster.stepup.TITLE"))
         assertTrue(nodes(everyState().getValue("ready"), WidgetPlan.CARD).none { it.tag() == Tags.SERVER })
         assertEquals("b.eu", WidgetView.shortLabel("muster.b.eu.test", listOf("muster.a.test", "muster.b.eu.test")))
@@ -286,43 +312,15 @@ class WidgetContentTest {
 
     // --- more with more space ------------------------------------------------------
 
-    private fun real(name: String, w: Int, h: Int, font: Float = 1f): List<Emittable> {
+    private fun real(name: String, w: Int, h: Int, font: Float = 1f, tab: WidgetTab = WidgetTab.ASKS): List<Emittable> {
         val size = DpSize(w.dp, h.dp)
-        return nodes(everyState().getValue(name).copy(sizes = listOf(size)), WidgetPlan.shownIn(size), font)
-    }
-
-    /** Nothing needs you, at 4x2: not one line in an empty card, but who works and who finished last. */
-    @Test
-    fun aClearCardShowsWhatGoesOn() {
-        val t = real("clear", 276, 220).texts()
-        for (x in listOf("Nothing needs you", "Search speed-up", "Photo upload fix", "Login page")) assertTrue("$x: $t", x in t)
-        assertTrue("$t", t.any { it.startsWith("finished ") })
-        // Lower, it says less, and still not nothing.
-        assertTrue(real("clear", 260, 170).texts().containsAll(listOf("Nothing needs you", "Search speed-up", "Login page")))
-    }
-
-    /** On a phone set to numbers only a card says each number once. */
-    @Test
-    fun aCardOfNumbersSaysEachOnce() {
-        val t = real("numbers-only", 276, 220).texts()
-        assertEquals("$t", 1, t.count { "working" in it })
-        assertTrue("$t", "5" in t)
-    }
-
-    /** With very large text the next question gives up its reason rather than be cut in the middle of a line. */
-    @Test
-    fun theNextQuestionFitsTheListItIsIn() {
-        val both = body(decisions = "[${ask()},${OTHER.dropLast(1)},\"context\":\"$REASON\"}]")
-        fun next(font: Float) = DpSize(276.dp, 456.dp).let { nodes(view(snapshot(both)).copy(sizes = listOf(it)), WidgetPlan.shownIn(it), font) }
-        assertTrue(REASON in next(1f).texts())
-        assertTrue(next(2f).any { it.tag() == Tags.NEXT } && REASON !in next(2f).texts())
+        return nodes(everyState().getValue(name).copy(sizes = listOf(size)), WidgetPlan.shownIn(size), font, tab = tab)
     }
 
     /** The launcher's real size decides, not the breakpoint under it. */
     @Test
     fun theSpaceThatIsThereIsUsed() {
-        val low = real("ready", 260, 190)
-        assertTrue("the time and the counts in the low 4x2", low.any { it.tag() == Tags.AGE } && low.texts().any { "5 working" in it })
+        assertTrue("the time in the low 4x2", real("ready", 260, 190).any { it.tag() == Tags.AGE })
         assertTrue(real("ready", 130, 220).any { it.tag() == Tags.WAITED && (it as EmittableWithText).text == "waiting 12 min" })
         // Every layout is chosen for the size it is planned for, and planned within it.
         for (w in 57..700 step 7) for (h in 40..700 step 9) {
@@ -337,7 +335,7 @@ class WidgetContentTest {
     @Test
     fun theReasonIsShownWhereThereIsRoomForIt() {
         fun reason(w: Int, h: Int, name: String = "ready-reason") = real(name, w, h).firstOrNull { it.tag() == Tags.CONTEXT } as EmittableWithText?
-        for ((w, h) in listOf(276 to 456, 276 to 574, 560 to 400)) {
+        for ((w, h) in listOf(276 to 456, 375 to 439, 276 to 574)) {
             val e = reason(w, h)!!
             assertEquals(REASON, e.text)
             assertTrue(e.maxLines >= 2)
@@ -346,35 +344,14 @@ class WidgetContentTest {
         // Below 4x4 the whole of it or none.
         for (h in 150..330 step 10) for (name in listOf("ready-reason", "ready-long-reason")) {
             val e = reason(276, h, name) ?: continue
-            assertTrue("$name $h", AndroidTextFit(base).lines(e.text, Sizes.SMALL, 252f) <= e.maxLines)
+            assertTrue("$name $h", AndroidTextFit(base).lines(e.text, Sizes.SMALL, 240f) <= e.maxLines)
         }
         // The confirmation gets all of it, whatever is drawn here.
         for (name in listOf("ready-reason" to REASON, "ready-long-reason" to "why ".repeat(70).trim())) {
-            val a = real(name.first, 276, 456).filter { it.tag() == Tags.ANSWER }.map { (it.action() as StartActivityIntentAction).intent.getStringExtra("dev.zacx.muster.stepup.CONTEXT") }
+            val a = real(name.first, 276, 574).filter { it.tag() == Tags.ANSWER }.map { (it.action() as StartActivityIntentAction).intent.getStringExtra("dev.zacx.muster.stepup.CONTEXT") }
             for (x in a) assertEquals(name.second, x)
             if (name.first == "ready-reason") assertEquals(2, a.size)
         }
-    }
-
-    /** From 4x4 up the next question is there in its own words, and a tablet's left column goes on with what is done. */
-    @Test
-    fun largerSizesAddThings() {
-        assertTrue(real("ready", 276, 338).none { it.tag() == Tags.NEXT })
-        assertEquals("Approve the plan?", (real("ready", 276, 456).first { it.tag() == Tags.NEXT } as EmittableWithText).text)
-        assertTrue(real("ready", 276, 456).texts().any { it == "3 finished" })
-        val wide = nodes(everyState().getValue("clear"), WidgetPlan.WIDE)
-        val lists = wide.filterIsInstance<EmittableWithChildren>().filter { it::class.java.simpleName == "EmittableLazyColumn" }
-        fun all(e: Emittable): List<String> = when (e) {
-            is EmittableWithText -> listOf(e.text)
-            is EmittableWithChildren -> e.children.flatMap(::all)
-            else -> emptyList()
-        }
-        assertEquals(2, lists.size)
-        assertTrue("left: ${all(lists[0])}", "Login page" in all(lists[0]))
-        assertTrue("right: ${all(lists[1])}", "Search speed-up" in all(lists[1]) && "Login page" !in all(lists[1]))
-        // How many of them today, when every one of them is listed.
-        val today = view(snapshot(body(finished = "1")))
-        assertTrue("1 finished today" in nodes(today, WidgetPlan.LIST).texts())
     }
 
     /** One button stands out at most, and it is the answer when there is one. */
@@ -382,11 +359,11 @@ class WidgetContentTest {
     fun atMostOneButtonStandsOut() {
         val accent = androidx.glance.unit.ColorProvider(R.color.widget_on_accent)
         each(listOf(1f)) { where, v, _, n ->
-            val main = n.filterIsInstance<EmittableWithText>().filter { it.style?.color == accent }
+            val main = n.filterIsInstance<EmittableWithText>().filter { it.style?.color == accent && it.tag() != Tags.BADGE }
             assertTrue("$where: ${main.map { it.text }}", main.size <= if (v.uncertain) 0 else 1)
             if (n.any { it.tag() == Tags.ANSWER } && !v.uncertain) assertEquals(where, v.top!!.answer!!.options[0], main.single().text)
         }
-        assertEquals("New task", (nodes(everyState().getValue("clear"), WidgetPlan.LIST).filterIsInstance<EmittableWithText>().single { it.style?.color == accent }).text)
+        assertEquals("New task", (nodes(everyState().getValue("clear"), WidgetPlan.TALL).filterIsInstance<EmittableWithText>().single { it.style?.color == accent && it.tag() != Tags.BADGE }).text)
     }
 
     /** A 0 asks for nothing, so it is not in the colour that does. */
@@ -402,23 +379,25 @@ class WidgetContentTest {
     @Test
     fun whatNeedsYouAndIsNotListedIsSaidAndOpensTheList() {
         assertTrue(real("ready", 276, 456).texts().any { it.startsWith("1 of 2") })
-        for ((w, h) in listOf(276 to 220, 276 to 338, 276 to 456, 560 to 400)) {
+        for ((w, h) in listOf(276 to 338, 276 to 456, 375 to 439)) {
             val n = real("more-than-listed", w, h)
             assertTrue("$w x $h", n.texts().none { " of " in it })
-            val more = n.first { (it as? EmittableWithText)?.text == "2 more need you" }
-            val row = if (more.action() != null) more else n.filterIsInstance<EmittableWithChildren>().first { more in it.children }
-            assertEquals("/attention", (row.action() as StartActivityIntentAction).intent.getStringExtra("path"))
+            assertTrue("$w x $h: ${n.texts()}", "2 more need you" in n.texts())
+            assertEquals(setOf("/attention"), paths(n.filter { it.tag() == Tags.LINK }))
         }
     }
 
     @Test
     fun theServersOwnListPagesAreUsed() {
-        val v = view(snapshot(body(links = """{"needs_you":"/n","working":"/w","finished":"/f","settings":"/s"}""")))
-        fun paths(n: List<Emittable>) = n.mapNotNull { (it.action() as? StartActivityIntentAction)?.intent?.getStringExtra("path") }.toSet()
+        val v = view(snapshot(body(links = """{"needs_you":"/n","working":"/w","finished":"/f","settings":"/s","pages":"/p"}""")))
         assertEquals(setOf("/n", "/w", "/f"), paths(nodes(v, WidgetPlan.STRIP)))
         assertEquals(setOf("/attention", "/agents"), paths(nodes(everyState().getValue("ready"), WidgetPlan.STRIP)))
         val numbers = view(snapshot(body(detail = "numbers", links = """{"settings":"/s"}""")))
-        assertTrue("/s" in paths(nodes(numbers, WidgetPlan.LIST)))
+        for (t in WidgetTab.entries - WidgetTab.OVERVIEW) assertTrue("$t", "/s" in paths(nodes(numbers, WidgetPlan.LIST, tab = t)))
+        // The heading of each tab opens the whole of what it shows a part of.
+        fun head(v: WidgetView, t: WidgetTab) = path(nodes(v, WidgetPlan.LIST, tab = t).single { it.tag() == Tags.HEAD })
+        assertEquals(listOf("/", "/agents/1", "/w", "/n", "/p"), WidgetTab.entries.map { head(v, it) })
+        assertEquals(listOf("/", "/agents/1", "/agents", "/attention", "/pages"), WidgetTab.entries.map { head(everyState().getValue("ready"), it) })
     }
 
     /**
@@ -431,13 +410,14 @@ class WidgetContentTest {
         val v = everyState().getValue("failed")
         for (font in listOf(1f, 1.3f, 2f)) for (h in 150..460 step 10) {
             val size = DpSize(276.dp, h.dp)
-            val n = nodes(v.copy(sizes = listOf(size)), WidgetPlan.shownIn(size), font)
+            val n = nodes(v.copy(sizes = listOf(size)), WidgetPlan.shownIn(size), font, tab = WidgetTab.ASKS)
+            if (font == 2f && n.none { it.tag() == Tags.QUESTION } && n.none { it.tag() == Tags.NOTE }) continue // a row with room for its name alone
             val note = (n.firstOrNull { it.tag() == Tags.NOTE } as EmittableWithText?)?.text
             assertNotNull("$h $font", note)
             val buttons = n.any { it.tag() == Tags.ANSWER }
             assertEquals("$h $font: $note", buttons, "ap" in note!! && "gain" in note)
             if (buttons && note == "Not sent. Tap again.") short++
-            if (font == 1f) assertTrue("$h", buttons)
+            if (font == 1f && h >= 200) assertTrue("$h", buttons)
         }
         assertTrue(short > 0)
     }
@@ -451,18 +431,17 @@ class WidgetContentTest {
     fun aQuestionToOpenSaysSo() {
         val cut = "${"why ".repeat(60).trim()}… (cut: open it for the rest)"
         val open = """{"id":"ask:9","who":"Shop redesign","line":"May I go on?","since":"2026-01-05T14:20:00Z","path":"/asks/9"}"""
-        for (d in listOf(open, open.replace("\"path\"", "\"context\":\"$cut\",\"path\""))) for ((w, h) in listOf(276 to 220, 276 to 456, 560 to 400)) {
+        for (d in listOf(open, open.replace("\"path\"", "\"context\":\"$cut\",\"path\""))) for ((w, h) in listOf(276 to 456, 375 to 439, 560 to 460)) {
             val size = DpSize(w.dp, h.dp)
-            val n = nodes(view(snapshot(body(needs = "1", decisions = "[$d]"))).copy(sizes = listOf(size)), WidgetPlan.shownIn(size))
+            val n = nodes(view(snapshot(body(needs = "1", decisions = "[$d]"))).copy(sizes = listOf(size)), WidgetPlan.shownIn(size), tab = WidgetTab.ASKS)
             val b = n.single { it.tag() == Tags.OPEN }
             assertEquals("/asks/9", (b.action() as StartActivityIntentAction).intent.getStringExtra("path"))
             val label = n.filterIsInstance<EmittableWithText>().single { it.text == "Open to answer" }
             assertEquals(androidx.glance.unit.ColorProvider(R.color.widget_on_accent), label.style?.color)
             assertTrue(n.none { it.tag() == Tags.ANSWER })
         }
-        // Beside buttons, and for what is no question, it is only "Open".
-        assertTrue("Open" in real("ready", 276, 220).texts())
-        assertTrue("Open" in real("many", 276, 220).texts())
+        // What is no question is only opened.
+        assertTrue("Open" in real("many", 276, 456).texts())
     }
 
     /** English words on a phone set to Arabic: English digits and times, each text marked with its own direction, and no timer in other digits. */
@@ -470,12 +449,12 @@ class WidgetContentTest {
     fun numbersAreWrittenInTheLanguageOfTheWords() {
         val arabic = base.createConfigurationContext(Configuration(base.resources.configuration).apply { setLocale(java.util.Locale.forLanguageTag("ar-EG")) })
         assertEquals("the control: this locale has digits of its own", "\u0661", String.format(java.util.Locale.forLanguageTag("ar-EG"), "%d", 1))
-        for (name in listOf("ready", "old", "clear", "more-than-listed")) for (size in WidgetPlan.SIZES) {
-            val n = nodes(everyState().getValue(name), size, context = arabic)
+        for (name in listOf("ready", "old", "clear", "more-than-listed")) for (size in WidgetPlan.SIZES) for (tab in tabsOf(size)) {
+            val n = nodes(everyState().getValue(name), size, context = arabic, tab = tab)
             assertTrue("$name $size: ${n.texts()}", n.texts().none { t -> t.any { it in '\u0660'..'\u0669' || it in '\u06F0'..'\u06F9' } })
             assertTrue(n.none { it::class.java.simpleName == "EmittableAndroidRemoteViews" })
         }
-        val q = nodes(everyState().getValue("ready"), WidgetPlan.CARD, context = arabic).first { it.tag() == Tags.QUESTION } as EmittableWithText
+        val q = nodes(everyState().getValue("ready"), WidgetPlan.CARD, context = arabic, tab = WidgetTab.ASKS).first { it.tag() == Tags.QUESTION } as EmittableWithText
         assertEquals("\u202AWhich header should the new page use?\u202C", q.text.trim('\u200F'))
     }
 
@@ -489,13 +468,12 @@ class WidgetContentTest {
                 for (n in 2..6) assertTrue("$font $sp $n", fit.block(n, sp) < n * fit.line(sp) && fit.block(n, sp) > fit.block(n - 1, sp))
             }
             val size = DpSize(276.dp, 574.dp)
-            val v = everyState().getValue("ready-reason").copy(sizes = listOf(size))
+            val v = everyState().getValue("ready-reason").copy(sizes = listOf(size), tab = WidgetTab.ASKS)
             val p = WidgetPlan.of(WidgetPlan.TALL, v, fit, WidgetWords(scaled(font)))
             assertTrue(p.header && p.contextLines > 1 && p.answers.size == 1)
             // Everything that is drawn, from the top edge to the bottom one.
-            val top = fit.line(Sizes.BODY) + 3 + fit.block(p.questionLines, Sizes.BODY) + 3 + fit.block(p.contextLines, Sizes.SMALL) + 6 + WidgetPlan.button(fit)
-            val under = 1 + 4 + fit.line(Sizes.SMALL) + 6 + WidgetPlan.button(fit)
-            assertEquals("font $font", 574 - 24 - top - 6 - under, p.list, 3f)
+            val card = 10 + fit.line(Sizes.BODY) + 3 + fit.block(p.questionLines, Sizes.BODY) + 3 + fit.block(p.contextLines, Sizes.SMALL) + 6 + WidgetPlan.button(fit) + 10
+            assertEquals("font $font", 574 - p.bar - 1 - p.head - 6 - card - 6 - 4, p.list, 3f)
         }
     }
 
@@ -525,25 +503,23 @@ class WidgetContentTest {
             val q = n.first { it.tag() == Tags.QUESTION } as EmittableWithText
             assertEquals(where, v.top!!.line, q.text)
             val scale = where.substringAfterLast(' ').toFloat()
-            val width = (if (size == WidgetPlan.WIDE) (size.width.value - 24 - 12) / 2 else size.width.value - 24)
+            val width = size.width.value - 2 * (8 + 10)
             assertTrue(where, AndroidTextFit(scaled(scale)).lines(q.text, Sizes.BODY, width) <= q.maxLines)
         }
     }
 
     @Test
     fun whatIsNotAdvertisedOrCannotBeSignedIsNotOffered() {
-        for (name in listOf("read-only-phone", "nothing-advertised")) for (size in WidgetPlan.SIZES) {
-            val n = nodes(everyState().getValue(name), size)
-            assertTrue("$name $size", n.none { it.tag() == Tags.ANSWER || it.tag() == Tags.NEW_TASK })
+        each(listOf(1f)) { where, _, _, n ->
+            val name = where.substringBefore(',')
+            if (name in setOf("read-only-phone", "nothing-advertised")) assertTrue(where, n.none { it.tag() == Tags.ANSWER || it.tag() == Tags.NEW_TASK })
+            if (name in setOf("sending", "sent")) assertTrue(where, n.none { it.tag() == Tags.ANSWER })
         }
-        for (name in listOf("sending", "sent")) for (size in WidgetPlan.SIZES) {
-            assertTrue("$name $size", nodes(everyState().getValue(name), size).none { it.tag() == Tags.ANSWER })
-        }
-        val ready = nodes(everyState().getValue("ready"), WidgetPlan.LIST)
+        val ready = real("ready", 276, 338)
         assertEquals(2, ready.count { it.tag() == Tags.ANSWER })
-        assertEquals(1, ready.count { it.tag() == Tags.NEW_TASK })
+        for (t in WidgetTab.entries) for (h in listOf(338, 456)) assertEquals("$t $h", 1, real("ready", 276, h, tab = t).count { it.tag() == Tags.NEW_TASK })
         // A failed one may be tried again, with the reason above it.
-        val failed = nodes(everyState().getValue("failed"), WidgetPlan.LIST)
+        val failed = real("failed", 276, 338)
         assertEquals(2, failed.count { it.tag() == Tags.ANSWER })
         assertNotNull(failed.firstOrNull { it.tag() == Tags.NOTE })
     }
@@ -559,28 +535,152 @@ class WidgetContentTest {
         assertTrue(has(WidgetPlan.SMALL, "need you") && !has(WidgetPlan.SMALL, who))
         assertTrue(has(WidgetPlan.SQUARE, who) && has(WidgetPlan.SQUARE, question) && !has(WidgetPlan.SQUARE, "Compact"))
         assertTrue(listOf("2", "5", "3", "working", "finished").all { has(WidgetPlan.STRIP, it) } && !has(WidgetPlan.STRIP, who))
-        assertTrue(listOf(who, question, "1 of 2", "Compact", "With photo", "Open", "Updated").all { x -> real("ready", 276, 220).texts().any { x in it } })
-        assertTrue(listOf("Compact", "With photo").all { has(WidgetPlan.CARD_LOW, it) })
-        for (large in listOf(WidgetPlan.LIST, WidgetPlan.TALL, WidgetPlan.WIDE)) {
-            assertTrue(
-                "$large",
-                listOf(who, question, "Compact", "Invoice export", "Approve the plan?", "Search speed-up", "5 working", "Docs refresh", "3 finished", "Login page", "Chief", "New task")
-                    .all { has(large, it) },
-            )
+        assertTrue(listOf(question, "Compact", "With photo", "Updated").all { x -> real("ready", 375, 208).texts().any { x in it } })
+    }
+
+    /** On a phone set to numbers only every tab has its number, no name, and the way to change that. */
+    @Test
+    fun numbersOnlyShowsNumbersAndWhereToChangeIt() {
+        val said = mapOf(WidgetTab.CHIEF to "7 in flight", WidgetTab.SESSIONS to "5 working · 1 quiet", WidgetTab.ASKS to "2 need you", WidgetTab.PAGES to "12 pages")
+        for (size in tabbed) for (t in WidgetTab.entries) {
+            val n = nodes(everyState().getValue("numbers-only"), size, tab = t)
+            val names = listOf("Shop", "Search", "photos", "Launch")
+            assertTrue("$size $t: ${n.texts()}", n.texts().none { x -> names.any { it in x } })
+            if (t == WidgetTab.OVERVIEW) continue
+            assertTrue("$size $t: ${n.texts()}", said.getValue(t) in n.texts())
+            assertTrue("/account#devices" in paths(n))
         }
     }
 
-    /** With several servers, a widget that has nothing to show yet still says whose it is. */
+    // --- tabs ------------------------------------------------------------------------
+
+    /** Five tabs at every size from 4x2 up, each at least 48 dp high, each doing nothing but show itself; none below that. */
     @Test
-    fun numbersOnlyShowsNumbersAndWhereToChangeIt() {
-        val n = nodes(everyState().getValue("numbers-only"), WidgetPlan.LIST)
-        assertTrue(n.texts().none { "Shop" in it || "Search" in it })
-        assertTrue(n.any { (it.action() as? StartActivityIntentAction)?.intent?.getStringExtra("path") == "/account#devices" })
+    fun tabsAreThereFromFourByTwoUp() {
+        each { where, v, size, n ->
+            val tabs = n.filter { it.tag()?.startsWith(Tags.TAB) == true }
+            if (size !in tabbed || v.state != WidgetView.State.READY) return@each assertTrue(where, tabs.isEmpty())
+            assertEquals(where, WidgetTab.entries.map { Tags.TAB + it.key }, tabs.map { it.tag() })
+            for ((e, t) in tabs.zip(WidgetTab.entries)) {
+                val a = e.action() as RunCallbackAction
+                assertEquals(where, TabCallback::class.java, a.callbackClass)
+                assertEquals(where, t.key, a.parameters[TabCallback.TAB])
+            }
+        }
+        for (font in listOf(1f, 1.3f, 2f)) for ((w, h) in listOf(260 to 170, 276 to 220, 375 to 208, 375 to 323, 375 to 439)) {
+            val size = DpSize(w.dp, h.dp)
+            val p = WidgetPlan.of(WidgetPlan.shownIn(size), everyState().getValue("ready").copy(sizes = listOf(size)), AndroidTextFit(scaled(font)), words(font))
+            assertTrue("$font $size", p.bar >= 48 && (p.head == 0f || p.head >= 48) && p.body > 0)
+        }
+    }
+
+    /** The names and the counts of the tabs on the sizes of a Galaxy S21, and what asks for you in the accent. */
+    @Test
+    fun eachTabHasItsNameAndItsCount() {
+        for (h in listOf(208, 323, 439)) {
+            val n = real("ready", 375, h, tab = WidgetTab.OVERVIEW)
+            assertEquals(listOf("Overview", "Chief", "7", "Sessions", "6", "Asks", "2", "Pages", "12").sorted(), WidgetTab.entries.flatMap { within(n, Tags.TAB + it.key).texts() }.sorted())
+        }
+        assertEquals("99+", within(real("many", 375, 323), Tags.TAB + "pages").texts().first { it != "Pages" })
+        // No 0, and no mark, where there is nothing to count.
+        for (name in listOf("areas-empty", "areas-unknown", "older-server")) assertEquals(name, listOf("Pages"), within(real(name, 375, 323), Tags.TAB + "pages").texts())
+    }
+
+    /** One short line for each of the other tabs, and a tap on it goes there, not to the app. */
+    @Test
+    fun theOverviewLeadsToEveryTab() {
+        for ((w, h) in listOf(260 to 170, 276 to 220, 375 to 208, 276 to 338, 375 to 323, 375 to 439)) for (font in listOf(1f, 2f)) {
+            val n = real("ready", w, h, font, WidgetTab.OVERVIEW)
+            val lines = n.filter { it.tag()?.startsWith(Tags.LINE) == true }
+            assertEquals("$w x $h", listOf("asks", "sessions", "chief", "pages").map { Tags.LINE + it }, lines.map { it.tag() })
+            for (e in lines) assertEquals(e.tag(), Tags.LINE + (e.action() as RunCallbackAction).parameters[TabCallback.TAB])
+            assertTrue("$w x $h: ${n.texts()}", n.texts().containsAll(listOf("2 need you", "5 working", "7 in flight", "Launch checklist")))
+        }
+    }
+
+    /** 🔴 A server that does not know these parts: its tabs say that it needs an update, and nothing that sounds like "none". */
+    @Test
+    fun anOlderServerIsNotANothing() {
+        for (size in tabbed) for (t in listOf(WidgetTab.CHIEF, WidgetTab.PAGES)) {
+            val old = nodes(everyState().getValue("older-server"), size, tab = t).texts()
+            assertTrue("$size $t: $old", base.getString(R.string.widget_area_old) in old)
+            val unknown = nodes(everyState().getValue("areas-unknown"), size, tab = t).texts()
+            assertTrue("$size $t: $unknown", base.getString(R.string.widget_area_unknown) in unknown && base.getString(R.string.widget_area_old) !in unknown)
+        }
+        assertTrue(real("older-server", 375, 439, tab = WidgetTab.OVERVIEW).texts().count { it == "server needs an update" } == 2)
+        // The rest of an older server's summary is there as ever.
+        assertTrue("Search speed-up" in real("older-server", 375, 323, tab = WidgetTab.SESSIONS).texts())
+    }
+
+    /** Each row opens exactly its own thing, by the path the server gave it. */
+    @Test
+    fun everyRowOpensItsOwnThing() {
+        fun rows(t: WidgetTab, name: String = "ready", h: Int = 323) = real(name, 375, h, tab = t).filter { it.tag() == Tags.ROW }.map(::path)
+        for (h in listOf(208, 323, 439)) {
+            assertEquals("working first, then quiet", listOf("/s/1", "/s/2", "/s/3"), rows(WidgetTab.SESSIONS, h = h))
+            assertEquals((1..5).map { "/tasks/$it" }, rows(WidgetTab.CHIEF, h = h))
+            assertEquals(listOf("/pages/31/view", "/pages/30/view", "/pages/29/view"), rows(WidgetTab.PAGES, h = h))
+        }
+        assertEquals("the first is on its card", listOf("/asks/2170"), rows(WidgetTab.ASKS))
+        // Two cells high with nothing to answer here: one question does not hide the other nine.
+        assertEquals((1..10).map { "/asks/$it" }, rows(WidgetTab.ASKS, "many", 208))
+        assertEquals(20, rows(WidgetTab.SESSIONS, "many").size)
+        assertEquals(MAX_ROWS, rows(WidgetTab.CHIEF, "many").size)
+        assertTrue("See all 41" in real("many", 375, 323, tab = WidgetTab.CHIEF).texts())
+    }
+
+    /** 🔴 No tap only brings up what the app showed last: each that opens muster names a page. */
+    @Test
+    fun everyTapThatOpensMusterNamesAPage() {
+        var seen = 0
+        each(listOf(1f)) { where, v, _, n ->
+            if (v.tenant == null) return@each
+            for (e in n) {
+                val a = e.action() as? StartActivityIntentAction ?: continue
+                if (a.intent.action != opened) continue
+                seen++
+                assertNotNull(where, a.intent.getStringExtra("path"))
+            }
+        }
+        assertTrue("$seen", seen > 1000)
+    }
+
+    /** A state this app does not know is an item like the others, and nothing is claimed about it. */
+    @Test
+    fun anUnknownStateIsStillARow() {
+        val t = real("ready", 375, 439, tab = WidgetTab.CHIEF).texts()
+        assertTrue("$t", t.containsAll(listOf("Something newer", "Research", "Waiting · Research", "Working · Photo upload fix", "Queued", "Finished")))
+        assertTrue(t.none { "dreaming" in it })
+    }
+
+    /** A name that is the first line of a text with its markup is drawn as a name. */
+    @Test
+    fun namesAreOneTidyLine() {
+        val t = WidgetTab.entries.flatMap { real("raw-names", 375, 439, tab = it).texts() }
+        assertTrue("$t", t.containsAll(listOf("Finding (measured today)", "Search speed-up", "Plan b", "Working · quoted", "Notes")))
+        assertTrue("$t", t.none { x -> '\n' in x || '#' in x || "**" in x })
+    }
+
+    /** What the launcher does not show now is sent with a few rows only: all of it goes in one piece. */
+    @Test
+    fun onlyTheLayoutThatIsShownHasEveryRow() {
+        val v = everyState().getValue("many").copy(sizes = listOf(DpSize(375.dp, 439.dp)), tab = WidgetTab.SESSIONS)
+        val rows = tabbed.associateWith { s -> nodes(v, s).count { it.tag() == Tags.ROW } }
+        assertEquals(mapOf(WidgetPlan.CARD_LOW to 5, WidgetPlan.CARD to 5, WidgetPlan.LIST to 5, WidgetPlan.TALL to 20), rows)
     }
 
     /** Every button and every row is at least 48 dp high, whatever the font size. */
     @Test
     fun touchTargetsAreLargeEnough() {
-        for (f in listOf(0.85f, 1f, 2f)) assertTrue(WidgetPlan.button(AndroidTextFit(scaled(f))) >= 48f)
+        for (f in listOf(0.85f, 1f, 2f)) {
+            val fit = AndroidTextFit(scaled(f))
+            assertTrue(WidgetPlan.button(fit) >= 48f)
+            for (two in listOf(true, false)) assertTrue(WidgetPlan.row(fit, two) >= 48f)
+        }
+    }
+
+    private companion object {
+        /** What [each] drew: every test that walks over everything looks at the same drawings. */
+        val drawn = HashMap<String, List<Emittable>>()
     }
 }

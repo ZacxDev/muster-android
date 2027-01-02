@@ -41,4 +41,25 @@ class WidgetBindingsTest {
         )
         assertEquals(listOf(DpSize(276.dp, 220.dp)), b.sizes(5))
     }
+
+    /** Each placed widget is on its own tab, and still is when the app has started anew (a restart of the phone, an update). */
+    @Test
+    fun eachWidgetKeepsItsOwnTab() {
+        place(context, 5, 6)
+        val b = WidgetBindings(context)
+        assertEquals(WidgetTab.OVERVIEW, b.tab(5))
+        b.choose(5, "t1")
+        b.showTab(5, WidgetTab.ASKS)
+        b.showTab(6, WidgetTab.PAGES)
+        val anew = WidgetBindings(context)
+        assertEquals(listOf(WidgetTab.ASKS, WidgetTab.PAGES), listOf(5, 6).map(anew::tab))
+        assertEquals("the server it shows is not touched", "t1", anew.chosen(5))
+        // 🔴 On disk by these words: an update that renames one sends every widget on it back to the overview.
+        assertEquals(listOf("overview", "chief", "sessions", "asks", "pages"), WidgetTab.entries.map { it.key })
+        assertEquals("asks", context.getSharedPreferences("muster-widget", Context.MODE_PRIVATE).getString("tab5", null))
+        // A tab of a later version that was taken back; and a widget that is gone, whose number may come again.
+        context.getSharedPreferences("muster-widget", Context.MODE_PRIVATE).edit().putString("tab6", "calendar").commit()
+        b.forget(listOf(5))
+        assertEquals(listOf(WidgetTab.OVERVIEW, WidgetTab.OVERVIEW), listOf(5, 6).map(anew::tab))
+    }
 }

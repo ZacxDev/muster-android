@@ -115,7 +115,7 @@ class WidgetCenter(
         return WidgetView.of(
             all, t, t?.let { withNote(it, store.read(it)) }, clock(), refreshing = t != null && t in asked.value,
             sendUnknown = context.getString(R.string.widget_send_unknown), tick = ticks(), boot = boot(),
-        ).copy(sizes = bindings.sizes(appWidgetId), soon = t != null && t in soon.value)
+        ).copy(sizes = bindings.sizes(appWidgetId), tab = bindings.tab(appWidgetId), soon = t != null && t in soon.value)
     }
 
     /** [s] with what is known in this process of the last answer, which may not have reached the disk. */
@@ -133,6 +133,18 @@ class WidgetCenter(
         changes.update { it + 1 }
         val ids = if (tenant == null) bindings.placed() else bindings.widgetsOf(tenant, tenants.read())
         if (ids.isNotEmpty()) redraw(ids)
+    }
+
+    /**
+     * A tab of widget [appWidgetId] was tapped. 🔴 It may come from a locked
+     * phone: it changes which tab THIS widget draws, from what is held, and
+     * nothing else. It asks no server anything.
+     */
+    suspend fun showTab(appWidgetId: Int, tab: WidgetTab) {
+        if (appWidgetId !in bindings.placed()) return
+        bindings.showTab(appWidgetId, tab)
+        changes.update { it + 1 }
+        redraw(listOf(appWidgetId))
     }
 
     /**
