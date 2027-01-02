@@ -92,8 +92,8 @@ internal const val REASON = "The old header hides the search on small screens, a
 internal fun ask(line: String = "Which header should the new page use?", options: String = """["Compact","With photo"]""", context: String? = null) =
     """{"id":"ask:2164","who":"Shop redesign","line":"$line",${context?.let { "\"context\":\"$it\"," }.orEmpty()}"since":"2026-01-05T14:20:00Z","path":"/asks/2164","answer":{"ask":2164,"options":$options}}"""
 
-internal fun snapshot(body: String?, age: Long = 0, problem: ReadProblem = ReadProblem.NONE, note: AnswerNote? = null, device: Long = 7) =
-    WidgetSnapshot(device = device, body = body, etag = "\"e\"", readAt = NOW - age, problem = problem, note = note)
+internal fun snapshot(body: String?, age: Long = 0, problem: ReadProblem = ReadProblem.NONE, note: AnswerNote? = null, device: Long = 7, asked: String? = "chief_work,pages") =
+    WidgetSnapshot(device = device, asked = asked, body = body, etag = "\"e\"", readAt = NOW - age, problem = problem, note = note)
 
 internal fun view(s: WidgetSnapshot?, d: DeviceRecord = device(), vararg more: TenantRecord) =
     WidgetView.of(tenants(tenant("t1", d), *more), "t1", s, NOW, sendUnknown = "unknown")
@@ -137,6 +137,7 @@ internal fun everyState(): Map<String, WidgetView> = linkedMapOf(
     "sent" to view(snapshot(body(), note = AnswerNote(2164, AnswerNote.State.SENT, at = NOW))),
     "failed" to view(snapshot(body(), note = AnswerNote(2164, AnswerNote.State.FAILED, "Not sent: muster could not be reached. Tap the button again.", NOW))),
     "older-server" to view(snapshot(body(work = null, pages = null))),
+    "app-just-updated" to view(snapshot(body(work = null, pages = null), asked = null)),
     "areas-unknown" to view(snapshot(body(work = "null", pages = "null"))),
     "areas-empty" to view(snapshot(body(work = """{"total":0,"items":[]}""", pages = """{"total":0,"items":[]}""", chief = """{"unread":0,"path":"/agents/1"}"""))),
     "areas-empty-old" to view(snapshot(body(needs = "0", working = "0", quiet = "0", finished = "0", decisions = "[]", agents = "[]", work = """{"total":0,"items":[]}""", pages = """{"total":0,"items":[]}"""), age = 5 * HOUR)),

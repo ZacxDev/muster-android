@@ -151,7 +151,7 @@ data class WidgetView(
                 ReadProblem.APP_TOO_OLD -> base.copy(state = State.APP_TOO_OLD)
                 ReadProblem.NONE, ReadProblem.UNREACHABLE -> {
                     val failed = s.problem == ReadProblem.UNREACHABLE
-                    val summary = (s.body?.let(PhoneSummaryParser::parse) as? ParsedSummary.Ok)?.summary
+                    val summary = (s.body?.let { PhoneSummaryParser.parse(it, s.asked) } as? ParsedSummary.Ok)?.summary
                         ?: return base.copy(state = if (failed) State.UNREACHABLE else State.LOADING)
                     val canSign = rec.keyAlias != null
                     val age = age(s, now, tick, boot)

@@ -42,6 +42,16 @@ class WidgetBindingsTest {
         assertEquals(listOf(DpSize(276.dp, 220.dp)), b.sizes(5))
     }
 
+    /** A launcher may drop a widget without a word: what was chosen for it goes all the same, and nothing else does. */
+    @Test
+    fun nothingIsKeptOfAWidgetThatIsGone() {
+        place(context, 5)
+        val b = WidgetBindings(context)
+        for (id in listOf(5, 8)) { b.choose(id, "t1"); b.showTab(id, WidgetTab.ASKS) }
+        b.prune()
+        assertEquals(setOf("w5", "tab5"), context.getSharedPreferences("muster-widget", Context.MODE_PRIVATE).all.keys)
+    }
+
     /** Each placed widget is on its own tab, and still is when the app has started anew (a restart of the phone, an update). */
     @Test
     fun eachWidgetKeepsItsOwnTab() {

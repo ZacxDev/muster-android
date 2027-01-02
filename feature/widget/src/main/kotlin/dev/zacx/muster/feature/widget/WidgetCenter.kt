@@ -230,7 +230,7 @@ class WidgetCenter(
                     val now = clock()
                     keep(tenant, rec) { old ->
                         WidgetSnapshot(
-                            body = r.body, etag = r.etag, readAt = now, readTick = ticks(), boot = boot(),
+                            body = r.body, etag = r.etag, asked = PhoneSummaryParser.INCLUDE, readAt = now, readTick = ticks(), boot = boot(),
                             skew = p.summary.asOf?.let { now - it.toEpochMilli() } ?: 0,
                             // The outcome of an answer stands until its question is gone from the summary.
                             note = notes.settle(tenant, old?.note) { n ->
@@ -247,7 +247,7 @@ class WidgetCenter(
                 ParsedSummary.Unreadable -> failed(tenant, rec)
             }
             DeviceApi.StateResult.Unchanged -> {
-                keep(tenant, rec) { it?.copy(readAt = clock(), readTick = ticks(), boot = boot(), problem = ReadProblem.NONE) }
+                keep(tenant, rec) { it?.copy(asked = PhoneSummaryParser.INCLUDE, readAt = clock(), readTick = ticks(), boot = boot(), problem = ReadProblem.NONE) }
                 Outcome.UNCHANGED
             }
             // A proxy, or a server just starting, answers 404 too. Only the
@@ -426,8 +426,11 @@ class WidgetCenter(
         redrawWidgets()
     }
 
-    /** Keeps nothing of a server no widget shows. */
-    private suspend fun prune() = store.keepOnly(bindings.tenantsShown(tenants.read()))
+    /** Keeps nothing of a server no widget shows, and nothing of a widget that is gone. */
+    private suspend fun prune() {
+        bindings.prune()
+        store.keepOnly(bindings.tenantsShown(tenants.read()))
+    }
 
     // --- acting -------------------------------------------------------------------
 

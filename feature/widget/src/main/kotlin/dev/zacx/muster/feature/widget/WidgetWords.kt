@@ -171,6 +171,7 @@ internal class WidgetWords(phone: Context) {
         val n = v.count(t)
         return when {
             area == PhoneSummary.Area.NotServed -> s(R.string.widget_area_old)
+            area == PhoneSummary.Area.NotAsked -> s(R.string.widget_area_not_asked)
             t == WidgetTab.ASKS -> headline(v)
             n == null && t == WidgetTab.CHIEF && sum.chief == null && !sum.partial -> s(R.string.widget_no_chief)
             n == null -> s(if (sum.partial) R.string.widget_area_failed else R.string.widget_area_unknown)
@@ -181,6 +182,8 @@ internal class WidgetWords(phone: Context) {
             else -> s(R.string.widget_no_agents)
         }
     }
+
+    fun needLook(n: Int): String = context.resources.getQuantityString(R.plurals.widget_need_look, n, n)
 
     fun messages(n: Int): String = context.resources.getQuantityString(R.plurals.widget_chief_messages, n, n)
 

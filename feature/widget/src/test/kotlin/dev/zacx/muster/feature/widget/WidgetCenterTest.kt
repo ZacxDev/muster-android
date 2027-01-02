@@ -5,6 +5,7 @@ import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.Data
 import androidx.work.testing.TestListenableWorkerBuilder
+import dev.zacx.muster.core.model.PhoneSummary
 import dev.zacx.muster.core.auth.Aead
 import dev.zacx.muster.core.auth.DeviceRecord
 import dev.zacx.muster.core.auth.TenantRepository
@@ -462,6 +463,21 @@ class WidgetCenterTest {
         assertEquals(listOf("t1"), advertised)
         assertTrue("nothing is kept either", files().isEmpty())
         assertEquals("and nothing is read", 0, seen.size)
+    }
+
+    /** What the version before this one kept was not asked for these parts. The first good read settles it, an unchanged answer too: then the server is old. */
+    @Test
+    fun afterAnUpdateOfTheAppTheServerIsNotBlamedBeforeItWasAsked() = runBlocking {
+        placed()
+        val old = body(work = null, pages = null)
+        store.update("t1") { snapshot(old, asked = null) }
+        assertEquals(PhoneSummary.Area.NotAsked, center.view(1).summary?.chiefWork)
+        answer = { MockResponse.Builder().code(304).build() }
+        center.refresh("t1")
+        assertEquals(PhoneSummary.Area.NotServed, center.view(1).summary?.chiefWork)
+        answer = { fresh() }
+        center.refresh("t1")
+        assertTrue(center.view(1).summary?.chiefWork is PhoneSummary.Area.Known)
     }
 
     /** 🔴 A tap on a tab may come from a locked phone: this widget is drawn on it, from what is held, and no server is asked anything. */

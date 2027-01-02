@@ -71,6 +71,9 @@ data class PhoneSummary(
         /** The server left it out: it is older than this part. */
         data object NotServed : Area<Nothing>
 
+        /** It is not there because nobody asked for it: read by a version of the app that did not know it. */
+        data object NotAsked : Area<Nothing>
+
         /** The server said null: off there, or it could not be read. */
         data object Unknown : Area<Nothing>
 
@@ -122,7 +125,9 @@ object PhoneSummaryParser {
 
     private val json = Json { isLenient = false }
 
-    fun parse(text: String): ParsedSummary {
+    /** [asked]: what [text] was asked for by name ([INCLUDE]); null: nothing. */
+    fun parse(text: String, asked: String? = INCLUDE): ParsedSummary {
+        val names = asked?.split(',').orEmpty()
         val o = try {
             json.parseToJsonElement(text) as? JsonObject
         } catch (e: IllegalArgumentException) {
@@ -144,15 +149,15 @@ object PhoneSummaryParser {
                 links = (o["links"] as? JsonObject)?.let {
                     PhoneSummary.Links(path(it["needs_you"]), path(it["working"]), path(it["finished"]), path(it["settings"]), path(it["pages"]))
                 } ?: PhoneSummary.Links(),
-                chiefWork = area(o, "chief_work", numbers, ::workItem),
-                pages = area(o, "pages", numbers, ::page),
+                chiefWork = area(o, "chief_work", names, numbers, ::workItem),
+                pages = area(o, "pages", names, numbers, ::page),
             ),
         )
     }
 
     /** 🔴 Left out, null and there are three answers. What is there but is not the contract's shape is not known either. */
-    private fun <T> area(o: JsonObject, key: String, numbers: Boolean, item: (JsonElement) -> T?): PhoneSummary.Area<T> {
-        val given = o[key] ?: return PhoneSummary.Area.NotServed
+    private fun <T> area(o: JsonObject, key: String, asked: List<String>, numbers: Boolean, item: (JsonElement) -> T?): PhoneSummary.Area<T> {
+        val given = o[key] ?: return if (key in asked) PhoneSummary.Area.NotServed else PhoneSummary.Area.NotAsked
         val a = given as? JsonObject ?: return PhoneSummary.Area.Unknown
         val total = count(a["total"])
         val raw = a["items"] as? JsonArray

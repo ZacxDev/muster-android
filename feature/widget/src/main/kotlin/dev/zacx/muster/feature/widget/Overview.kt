@@ -48,10 +48,13 @@ internal object Overview {
 
     private fun chief(v: WidgetView, sum: PhoneSummary, words: WidgetWords, fits: (String) -> Boolean): Line {
         val a = sum.chiefWork as? PhoneSummary.Area.Known ?: return missing(WidgetTab.CHIEF, sum.chiefWork, words, fits)
+        // First of all what is stuck: a line that only counts looks calm.
+        val stuck = a.items.count { it.state == PhoneSummary.WorkState.WAITING }.takeIf { it > 0 }?.let(words::needLook)
         val news = sum.chief?.unread?.takeIf { it > 0 }?.let(words::messages)
+        val detail = listOfNotNull(stuck, news).joinToString(" · ").ifEmpty { a.items.firstOrNull()?.title.orEmpty() }
         val n = a.total?.takeIf { it > 0 || !v.uncertain }
         val count = words.named(n, R.string.widget_in_flight)
-        return line(WidgetTab.CHIEF, listOf(words.text(R.string.widget_chief_has, count), count), news ?: a.items.firstOrNull()?.title.orEmpty(), words, fits)
+        return line(WidgetTab.CHIEF, listOf(words.text(R.string.widget_chief_has, count), count), detail, words, fits)
     }
 
     private fun pages(v: WidgetView, sum: PhoneSummary, words: WidgetWords, fits: (String) -> Boolean): Line {
@@ -62,7 +65,11 @@ internal object Overview {
     }
 
     private fun missing(tab: WidgetTab, a: PhoneSummary.Area<*>, words: WidgetWords, fits: (String) -> Boolean): Line =
-        if (a == PhoneSummary.Area.NotServed) line(tab, listOf(words.tab(tab)), words.text(R.string.widget_area_old_short), words, fits) else unknown(tab, words, fits)
+        when (a) {
+            PhoneSummary.Area.NotServed -> line(tab, listOf(words.tab(tab)), words.text(R.string.widget_area_old_short), words, fits)
+            PhoneSummary.Area.NotAsked -> line(tab, listOf(words.tab(tab)), words.text(R.string.widget_area_not_asked_short), words, fits)
+            else -> unknown(tab, words, fits)
+        }
 
     private fun unknown(tab: WidgetTab, words: WidgetWords, fits: (String) -> Boolean) =
         line(tab, listOf(words.tab(tab)), words.text(R.string.widget_area_unknown_short), words, fits)

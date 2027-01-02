@@ -23,7 +23,7 @@ read in full, and only all of its options together. One button stands out at mos
 | Tab | What it holds | Its count | Its heading opens |
 |---|---|---|---|
 | Overview | One line for each of the others; a tap on it goes to that tab | | muster's home page |
-| Chief | Everything your chief has in flight: what needs a look (it waits, failed, got stuck or went quiet), what is worked on, queued and finished, in the server's order | what is in flight | the chat with your chief |
+| Chief | Everything your chief has in flight (the overview says how many need a look): what needs a look (it waits, failed, got stuck or went quiet), what is worked on, queued and finished, in the server's order | what is in flight | the chat with your chief |
 | Sessions | Every session that works, then those that went quiet | both | your sessions |
 | Asks | Everything that waits for you. The first is on a card with its answers, where there is room for all of it | what needs you, in the accent | your asks |
 | Pages | The pages that changed last, the newest first | all pages | your pages |
@@ -38,7 +38,8 @@ read in full, and only all of its options together. One button stands out at mos
   restart of the launcher or the phone and an update of the app.
 - **A tab says why it is empty.** "Nothing" only when the server said so at a
   good and recent read. A server that is too old for a tab: that it needs an
-  update. Something that is turned off there, or could not be read: that it is
+  update (right after an update of the app: that it comes with the next one,
+  until the server was asked). Something that is turned off there, or could not be read: that it is
   not known.
 - A list holds at most what the server sends (10 questions, 30 sessions) and 30
   of the chief's items and pages. When there is more, the last row says how many
@@ -111,7 +112,10 @@ pages that changed last, and when; and how many new messages your chief has.
   phone to numbers only. The server then sends no names, no titles and no
   questions. The app has no switch for it, only a link to that page (Phone
   settings → What this phone may read), so that whoever holds the phone's
-  credential cannot turn the names back on.
+  credential cannot turn the names back on. **It takes effect at the phone's next
+  read**: a phone that is offline goes on showing the names and titles that it
+  has until it reaches the server again. For a phone that is lost, end its pairing
+  too, and count what it last read as seen.
 - **Anyone who can see your home screen can read it**, on whichever tab it was
   left, and can change the tab. Android has no way for a
   widget to hide its text. It is therefore declared for the home screen only,
@@ -123,7 +127,7 @@ pages that changed last, and when; and how many new messages your chief has.
   widget shows that server any more. Unpairing deletes it before the server is
   even asked. A summary read under one pairing is never
   shown under another. Beside it, unencrypted because it says nothing about you:
-  which server and which tab each widget shows.
+  which server and which tab each widget shows, until the widget is gone.
 - **What the launcher holds:** the drawn widget itself, as every launcher does
   for every widget: the tab that is open, not the others. After unpairing it is
   drawn again without any of it.
@@ -207,8 +211,13 @@ that are such callbacks change nothing but which tab is drawn and how fresh it i
 - A Glance container draws its first ten children and drops the rest without a
   word. `WidgetContentTest` counts them.
 - Glance's list has one PendingIntent for all its rows, which the launcher fills
-  in. Answer buttons are therefore never put in a list: each has a PendingIntent
-  of its own that cannot be changed.
+  in. That one has to be mutable, so the launcher, and nobody else, could fill in
+  something other than the row's own intent and start another screen of this app
+  with words of its choosing. It cannot sign an answer with it: an answer leaves
+  the phone only from `StepUpActivity`, signed with a key that Android releases
+  for one use after the person has confirmed on the phone's own prompt. Answer
+  buttons are all the same never put in a list: each has a PendingIntent of its
+  own that cannot be changed, so what is confirmed is the question that was tapped.
 - The launcher picks among a few layouts (`WidgetPlan.SIZES`), but each is
   planned for the size that the launcher says the widget really has. Only the one
   that is shown carries every row: all of them go to the launcher in one piece.

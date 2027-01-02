@@ -183,7 +183,7 @@ class WidgetScreensTest {
         "decisions":$decisions,"agents":$agents,"chief":{"unread":1,"path":"/agents/1"}$more}"""
 
     private fun held(body: String?, ageMin: Int = 0, problem: ReadProblem = ReadProblem.NONE, note: AnswerNote? = null) =
-        WidgetSnapshot(device = 7, body = body, etag = "\"e\"", readAt = System.currentTimeMillis() - ageMin * 60_000L, problem = problem, note = note)
+        WidgetSnapshot(device = 7, asked = "chief_work,pages", body = body, etag = "\"e\"", readAt = System.currentTimeMillis() - ageMin * 60_000L, problem = problem, note = note)
 
     private val longAsk = """[{"id":"ask:1","who":"Payment provider migration","since":"${ago(200)}","path":"/asks/1",
         "line":"The old provider stops on Friday. Should I move every customer now, or only the new ones and the rest next week, as you said before?",

@@ -204,7 +204,7 @@ class WidgetContentTest {
     /** 🔴 A count that is not known is never a 0, in what is shown or in what is spoken. */
     @Test
     fun anUnknownCountIsNeverZero() {
-        for (name in listOf("unknown", "all-unknown", "features-off", "clear-old", "clear-unreachable", "areas-unknown", "areas-empty-old", "older-server")) {
+        for (name in listOf("unknown", "all-unknown", "features-off", "clear-old", "clear-unreachable", "areas-unknown", "areas-empty-old", "older-server", "app-just-updated")) {
             val v = everyState().getValue(name)
             // An old 0 stands over its time where there are only numbers; a tab says "nothing" in words, and has to be careful with them.
             for (size in if (name == "areas-empty-old") tabbed else WidgetPlan.SIZES) for (tab in tabsOf(size)) {
@@ -606,6 +606,8 @@ class WidgetContentTest {
         for (h in listOf(208, 323, 439)) {
             val t = real("ready", 375, h, tab = WidgetTab.OVERVIEW).texts()
             assertTrue("$h: $t", "Chief: 7 in flight" in t && "Latest page · 5 min" in t)
+            // What is stuck comes before a new message: a line with a count alone looks calm.
+            assertTrue("$h: $t", "1 needs a look · 1 new message" in t)
         }
         for (h in listOf(323, 439)) for (name in listOf("clear", "numbers-only", "areas-empty", "clear-nobody-working", "clear-old", "areas-unknown", "older-server")) for (tab in WidgetTab.entries - WidgetTab.OVERVIEW) {
             val t = real(name, 375, h, tab = tab).texts()
@@ -625,6 +627,11 @@ class WidgetContentTest {
             assertTrue("$size $t: $old", base.getString(R.string.widget_area_old) in old)
             val unknown = nodes(everyState().getValue("areas-unknown"), size, tab = t).texts()
             assertTrue("$size $t: $unknown", base.getString(R.string.widget_area_unknown) in unknown && base.getString(R.string.widget_area_old) !in unknown)
+        }
+        // 🔴 Read by 0.5.0, which asked for neither: the app was updated, and its server is not to blame.
+        for (size in tabbed) for (t in WidgetTab.entries) {
+            val n = nodes(everyState().getValue("app-just-updated"), size, tab = t).texts()
+            assertTrue("$size $t: $n", n.none { "server needs an update" in it } && (t !in listOf(WidgetTab.CHIEF, WidgetTab.PAGES) || "This comes with the next update." in n))
         }
         assertTrue(real("older-server", 375, 439, tab = WidgetTab.OVERVIEW).texts().count { it == "server needs an update" } == 2)
         // The rest of an older server's summary is there as ever.

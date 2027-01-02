@@ -42,6 +42,8 @@ data class WidgetSnapshot(
     /** The body as muster sent it; null: none held. */
     val body: String? = null,
     val etag: String? = null,
+    /** What [body] was asked for by name (PhoneSummaryParser.INCLUDE of that version of the app); null: read before there was anything to name. */
+    val asked: String? = null,
     /** When muster last confirmed [body] (this phone's clock, ms); 0: never. */
     val readAt: Long = 0,
     /** The same moment by the clock nobody can set (ms since the phone started), and which start that was; 0: not known. */

@@ -56,7 +56,7 @@ server's web pages, over HTTPS, and sends that server:
   Refresh, and in the background check above. It also tells that server that
   this phone has a widget, so that the server sends the silent signal. On the
   server's page you can set a phone to numbers only: it then gets no names, no
-  titles and no questions. Changing the widget's tab asks the server nothing.
+  titles and no questions, from its next read on. Changing the widget's tab asks the server nothing.
 - **When you send a task from the widget's "New task":** the text you typed, and
   a signature made after you confirm with your fingerprint, face or PIN.
 - **Audio, only when you dictate.** See "Microphone" below.

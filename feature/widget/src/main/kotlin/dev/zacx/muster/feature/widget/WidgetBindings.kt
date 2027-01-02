@@ -44,10 +44,23 @@ class WidgetBindings(private val context: Context) {
     }.getOrDefault(emptyList())
 
     /** The ids of every muster widget on a home screen now. */
-    fun placed(): List<Int> =
-        runCatching {
-            AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, MusterWidgetReceiver::class.java)).toList()
-        }.getOrDefault(emptyList())
+    fun placed(): List<Int> = askPlaced().getOrDefault(emptyList())
+
+    private fun askPlaced() = runCatching {
+        AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, MusterWidgetReceiver::class.java)).toList()
+    }
+
+    /**
+     * Keeps nothing of a widget that is gone, also of one that went without a
+     * word from the launcher. 🔴 When Android does not say what is placed, that
+     * is not "none": everything stays.
+     */
+    fun prune() {
+        val placed = askPlaced().getOrNull() ?: return
+        val keep = placed.flatMap { listOf(key(it), tabKey(it)) }.toSet()
+        val gone = prefs.all.keys - keep
+        if (gone.isNotEmpty()) prefs.edit(commit = true) { gone.forEach { remove(it) } }
+    }
 
     fun chosen(appWidgetId: Int): String? = prefs.getString(key(appWidgetId), null)
 

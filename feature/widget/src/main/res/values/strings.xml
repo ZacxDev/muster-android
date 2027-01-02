@@ -24,6 +24,10 @@
     <string name="widget_chief_has">Chief: %1$s</string>
     <string name="widget_latest_page">Latest page · %1$s</string>
     <string name="widget_latest_page_alone">Latest page</string>
+    <plurals name="widget_need_look">
+        <item quantity="one">%1$d needs a look</item>
+        <item quantity="other">%1$d need a look</item>
+    </plurals>
     <plurals name="widget_pages_count">
         <item quantity="one">%1$d page</item>
         <item quantity="other">%1$d pages</item>
@@ -46,6 +50,9 @@
     <string name="widget_no_pages">No pages yet.</string>
     <string name="widget_was_none">Nothing here on %1$s.</string>
     <string name="widget_area_unknown">Not known. It may be turned off on your server.</string>
+    <!-- The app was updated, and has not read its server since. -->
+    <string name="widget_area_not_asked">This comes with the next update.</string>
+    <string name="widget_area_not_asked_short">comes with the next update</string>
     <string name="widget_no_chief">You have no chief here, or it is turned off.</string>
     <string name="widget_area_failed">This could not be read just now.</string>
     <string name="widget_area_unknown_short">not known</string>

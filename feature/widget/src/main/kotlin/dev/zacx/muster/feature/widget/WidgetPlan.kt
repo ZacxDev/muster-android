@@ -172,6 +172,9 @@ internal data class WidgetPlan(
         /** Kept free at the bottom of a real size, dp. A list gets it back: it is where the list ends that must be right. */
         private const val RESERVE = 6f
 
+        /** An icon over a name at normal text, dp. */
+        private const val NORMAL_BAR = 38f
+
         /** The row of tabs is this much higher where there is a heading too, dp. */
         private const val BAR_MORE = 4f
 
@@ -278,7 +281,10 @@ internal data class WidgetPlan(
             val cell = (w - 2 * Sizes.BAR_PAD) / WidgetTab.entries.size
             val label = listOf(Sizes.SMALL, Sizes.BADGE).firstOrNull { sp -> WidgetTab.entries.all { fit.width(words.tab(it), sp, bold = true) <= cell - 4 } } ?: 0f
             // With very large text a count is higher than the icon beside it.
-            val low = maxOf(Sizes.TOUCH, maxOf(Sizes.ICON, fit.line(Sizes.BADGE) + 2f) + fit.line(maxOf(label, Sizes.BADGE)) + 4f) + Sizes.BAR_TOP
+            val content = maxOf(Sizes.ICON, fit.line(Sizes.BADGE) + 2f) + fit.line(maxOf(label, Sizes.BADGE))
+            // Android 11 draws these letters higher than they measure, by more the larger they are: nothing at normal text, and up to 7 dp at the largest.
+            val air = ((content - NORMAL_BAR) * 0.25f).coerceAtLeast(0f)
+            val low = maxOf(Sizes.TOUCH, content + 4f + air) + Sizes.BAR_TOP
             val head = maxOf(Sizes.TOUCH, fit.line(Sizes.BODY) + fit.line(Sizes.SMALL) + 8f)
             val full = h - low - BAR_MORE - Sizes.RULE - Sizes.BOTTOM - head >= 3 * row(fit, true)
             val bar = if (full) low + BAR_MORE else low
