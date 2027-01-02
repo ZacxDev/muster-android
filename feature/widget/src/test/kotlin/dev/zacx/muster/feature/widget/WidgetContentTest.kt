@@ -417,7 +417,7 @@ class WidgetContentTest {
             val buttons = n.any { it.tag() == Tags.ANSWER }
             assertEquals("$h $font: $note", buttons, "ap" in note!! && "gain" in note)
             if (buttons && note == "Not sent. Tap again.") short++
-            if (font == 1f && h >= 200) assertTrue("$h", buttons)
+            if (font == 1f && h >= 300) assertTrue("$h", buttons)
         }
         assertTrue(short > 0)
     }

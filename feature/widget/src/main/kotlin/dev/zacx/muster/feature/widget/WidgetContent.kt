@@ -56,7 +56,8 @@ import dev.zacx.muster.core.model.PhoneSummary.WorkState
  *
  * 🔴 A Glance container keeps its first TEN children and drops the rest without
  * a word (RemoteViewsTranslator.setChildren). Every list here is a LazyColumn
- * with one element per item, and WidgetContentTest counts the others.
+ * with one element per item, and WidgetContentTest counts the others. Nor may
+ * anything lie more than TEN deep: that is an error, and nothing is drawn.
  */
 
 /** What the numbers open on a server that does not name its own pages ([PhoneSummary.Links]). muster sends an unknown path to its home page. */
@@ -677,7 +678,7 @@ private fun AsksBody(s: Scene, modifier: GlanceModifier) {
     Column(modifier) {
         Spacer(GlanceModifier.height(Sizes.GAP.dp))
         Box(GlanceModifier.fillMaxWidth().padding(horizontal = Sizes.PANEL_MARGIN.dp)) {
-            Box(GlanceModifier.fillMaxWidth().background(ImageProvider(R.drawable.widget_panel)).padding(Sizes.PANEL_PAD.dp)) { Top(s) }
+            Top(s, GlanceModifier.fillMaxWidth().background(ImageProvider(R.drawable.widget_panel)).padding(Sizes.PANEL_PAD.dp))
         }
         Spacer(GlanceModifier.height(Sizes.GAP.dp))
         val rest = items(s)
@@ -687,11 +688,11 @@ private fun AsksBody(s: Scene, modifier: GlanceModifier) {
 
 /** The most urgent question, why it is asked, what became of the last answer to it, and its buttons. */
 @Composable
-private fun Top(s: Scene) {
+private fun Top(s: Scene, modifier: GlanceModifier) {
     val d = s.v.top ?: return
     val path = d.path ?: s.needsYou
     val note = s.v.note?.takeIf { it.ask == d.answer?.ask }
-    Column(GlanceModifier.fillMaxWidth()) {
+    Column(modifier) {
         Column(GlanceModifier.fillMaxWidth().onTap(s.act.open(path))) {
             if (s.plan.header) {
                 Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -722,14 +723,11 @@ private fun Top(s: Scene) {
         val options = d.answer?.options.orEmpty()
         Column(GlanceModifier.fillMaxWidth()) {
             s.plan.answers.forEach { row ->
-                Column(GlanceModifier.fillMaxWidth()) {
-                    Spacer(GlanceModifier.height(Sizes.GAP.dp))
-                    Row(GlanceModifier.fillMaxWidth()) {
-                        row.forEachIndexed { i, at ->
-                            if (i > 0) Spacer(GlanceModifier.width(Sizes.GAP.dp))
-                            val o = options[at]
-                            Button(o, s.words.text(R.string.widget_answer_spoken, o), s.act.answer(d, o), at == 0 && s.primary == Scene.Primary.ANSWER, Tags.ANSWER, GlanceModifier.defaultWeight())
-                        }
+                Row(GlanceModifier.fillMaxWidth().padding(top = Sizes.GAP.dp)) {
+                    row.forEachIndexed { i, at ->
+                        if (i > 0) Spacer(GlanceModifier.width(Sizes.GAP.dp))
+                        val o = options[at]
+                        Button(o, s.words.text(R.string.widget_answer_spoken, o), s.act.answer(d, o), at == 0 && s.primary == Scene.Primary.ANSWER, Tags.ANSWER, GlanceModifier.defaultWeight())
                     }
                 }
             }
