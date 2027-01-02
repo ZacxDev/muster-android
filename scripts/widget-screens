@@ -25,6 +25,44 @@ case $(adb get-serialno) in
   *) echo "widget-screens: this is not an emulator" >&2; exit 2 ;;
 esac
 
+# Waits for the emulator to answer adb again, a minute at most.
+back() { timeout 60 adb wait-for-device </dev/null; }
+
+# The pictures of one look, from the test app's own storage: it is debuggable,
+# and Android 11 shows adb no other app's. The emulator drops off adb now and
+# then in the middle of a long copy (seen on Android 15, twice in one run, with
+# the emulator itself still running; why is not known). So they come in small
+# parts, a part counts only when it is whole, and what is missing is fetched
+# again, five times at most. Fails when a picture is missing after that.
+copy() {
+  local look=$1 try names missing part whole
+  whole=$(mktemp -d)
+  mkdir -p "$out/$look"
+  for try in 1 2 3 4 5; do
+    [ "$try" = 1 ] || { echo "widget-screens: copying $look again ($try)"; sleep "${WIDGET_SCREENS_PAUSE:-5}"; }
+    back || continue
+    names=$(adb shell run-as "$pkg" ls "files/widget/$look" </dev/null | tr -d '\r') || continue
+    [ -n "$names" ] || continue
+    missing=$(while read -r name; do [ -e "$out/$look/$name" ] || echo "$name"; done <<<"$names")
+    while read -r part; do
+      [ -n "$part" ] || continue
+      # Not quoted: names of pictures, forty to a part.
+      # shellcheck disable=SC2086
+      adb exec-out run-as "$pkg" tar -c -C "files/widget/$look" $part </dev/null >"$whole/part.tar" || break
+      tar -t -f "$whole/part.tar" >/dev/null 2>&1 || break
+      tar -x -C "$out/$look" -f "$whole/part.tar"
+    done < <(xargs -n 40 <<<"$missing")
+    missing=$(while read -r name; do [ -e "$out/$look/$name" ] || echo "$name"; done <<<"$names")
+    if [ -z "$missing" ]; then
+      rm -rf "$whole"
+      echo "widget-screens: $(wc -l <<<"$names") files of $look"
+      return 0
+    fi
+  done
+  rm -rf "$whole"
+  return 1
+}
+
 mkdir -p "$out"
 adb install -r -t "$apk" >/dev/null
 # Room for the tablet size: 720 x 1280 dp.
@@ -49,6 +87,7 @@ for look in "$@"; do
     rtl) locale=ar ;;
     *) echo "widget-screens: unknown look $look" >&2; exit 2 ;;
   esac
+  back || true
   adb shell cmd uimode night "$night" >/dev/null
   adb shell settings put system font_scale "$font"
   # Only Android 13 and later can give one app its own language.
@@ -62,8 +101,7 @@ for look in "$@"; do
   log=$out/$look.log
   # am instrument exits 0 whatever the tests did: its own words decide.
   adb shell am instrument -w -e look "$look" "$pkg/$runner" | tee "$log"
-  # From the test app's own storage: it is debuggable, and Android 11 shows adb no other app's.
-  adb exec-out run-as "$pkg" tar -c -C files/widget "$look" | tar -x -C "$out" || echo "widget-screens: no pictures of $look"
+  copy "$look" || { failed=1; echo "widget-screens: not all pictures of $look could be copied"; }
   grep -q '^OK (' "$log" || { failed=1; echo "widget-screens: $look FAILED"; }
 done
 adb logcat -d -s MusterWidget GlanceAppWidget AndroidRuntime >"$out/logcat.txt" || true

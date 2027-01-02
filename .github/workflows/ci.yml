@@ -82,8 +82,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - name: The filter's test
-        run: scripts/tests/widget-changed-test.sh
+      - name: The filter's test, and that of the copying of the pictures
+        run: |
+          scripts/tests/widget-changed-test.sh
+          scripts/tests/widget-screens-test.sh
       - id: paths
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
