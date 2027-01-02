@@ -60,6 +60,9 @@ import java.util.concurrent.TimeUnit
 
 private val SDK = android.os.Build.VERSION.SDK_INT
 
+/** How many quick pairs, and how many sizes, are drawn to find one that is mixed. */
+private const val PAIRS = 250
+
 /** The widget's real parts over a made-up server that is never asked anything (no summary is due). */
 class WidgetTestApp : Application(), WidgetHost, StepUpHost {
     // The confirmation is only looked at here: nothing is paired, so nothing could be sent.
@@ -449,9 +452,9 @@ class WidgetScreensTest {
      * 🔴 What is on the screen is ONE drawing. Two that follow each other
      * closely can get the same layout number from Glance, and the launcher then
      * writes the later one's words into the places of the earlier one: a count
-     * stood where the time belongs, and the time was gone. So drawings are made
-     * in quick pairs here, further and further apart, and each is held against
-     * the same one in a view that never held another.
+     * stood where the time belongs, and the time was gone. So drawings that
+     * differ are made in quick succession here, at ever other distances, and
+     * each is held against the same one made in peace.
      */
     @Test
     fun whatIsOnTheScreenIsOneDrawing() {
@@ -465,13 +468,7 @@ class WidgetScreensTest {
             lateinit var host: AppWidgetHost
             lateinit var view: AppWidgetHostView
             var id = 0
-            val held = states().getValue("many")
-            app.show(held.first)
-            fun fresh(a: HomeScreenActivity) {
-                a.root.removeAllViews()
-                view = host.createView(a, id, manager.getAppWidgetInfo(id))
-                a.root.addView(view)
-            }
+            app.show(paired)
             scenario.onActivity { a ->
                 host = AppWidgetHost(a, 3)
                 host.deleteHost()
@@ -479,46 +476,65 @@ class WidgetScreensTest {
                 assertTrue(manager.bindAppWidgetIdIfAllowed(id, provider))
                 WidgetBindings(app).choose(id, "t1")
                 host.startListening()
-                fresh(a)
+                view = host.createView(a, id, manager.getAppWidgetInfo(id))
+                a.root.addView(view)
             }
-            size(scenario, view, tabbed.getValue("s21-4x2"))
+            val big = tabbed.getValue("s21-4x4")
+            size(scenario, view, big)
             Thread.sleep(3_000)
-            runBlocking {
-                app.store.update("t1") { held.second }
+            fun hold(state: String) = runBlocking {
+                app.store.update("t1") { states().getValue(state).second }
                 app.widgets.redrawWidgets()
             }
-            Thread.sleep(3_000)
-            settle(scenario, view)
-            fun compare(what: String, dp: Pair<Int, Int>) {
+            fun now(): String {
+                var s = ""
+                scenario.onActivity { s = places(view) }
+                return s
+            }
+            /** What is there once it is quiet; [want] has to be wrong twice, a second apart, to count. */
+            fun check(what: String, want: String) {
                 settle(scenario, view)
-                var had = ""
-                scenario.onActivity { had = fixed(view) }
-                scenario.onActivity { fresh(it) }
-                size(scenario, view, dp)
+                if (now() == want) return
+                Thread.sleep(1_000)
                 settle(scenario, view)
-                var want = ""
-                scenario.onActivity { want = fixed(view) }
+                val had = now()
                 if (had != want) mixed += "$what: '$had' instead of '$want'"
             }
+
+            hold("ready")
+            Thread.sleep(3_000)
+            val calm = WidgetTab.entries.associateWith { t ->
+                runBlocking { app.widgets.showTab(id, t) }
+                Thread.sleep(2_000)
+                settle(scenario, view)
+                now()
+            }
+            assertEquals("every tab looks different", 5, calm.values.toSet().size)
             val tabs = WidgetTab.entries
-            // The later change has to come while the earlier one is being drawn, which is at another moment on every machine.
-            repeat(90) { i ->
-                val (one, two) = tabs[i % 5] to tabs[(i + 2) % 5]
-                val gap = i * 10L
+            repeat(PAIRS) { i ->
+                val (one, two) = tabs[i % 5] to tabs[(i * 3 + 2) % 5]
+                // The later one has to come while the earlier one is being drawn, which is at another moment on every machine.
+                val gap = i * 37L % 900
                 runBlocking { app.widgets.showTab(id, one) }
                 Thread.sleep(gap)
                 runBlocking { app.widgets.showTab(id, two) }
-                compare("${one.key}, then ${two.key} after $gap ms", tabbed.getValue("s21-4x2"))
+                check("${one.key}, then ${two.key} after $gap ms", calm.getValue(two))
             }
-            // And as it was found: one size after another.
-            val sizes = listOf("landscape-4x1", "2x2-narrow", "2x1", "2x2", "4x1")
-            repeat(20) { i ->
-                val (from, to) = sizes[i % 5] to sizes[(i + 1) % 5]
-                size(scenario, view, small.getValue(from))
+
+            // And as it was found: one size after another, where the numbers' lines fit in one plan and not in the other.
+            hold("numbers")
+            val sizes = listOf("landscape-4x1", "2x2-narrow", "4x1", "2x2", "2x1")
+            val still = sizes.associateWith { n ->
+                size(scenario, view, small.getValue(n))
+                Thread.sleep(3_000)
                 settle(scenario, view)
-                size(scenario, view, small.getValue(to))
-                Thread.sleep(1_000)
-                compare("$from, then $to", small.getValue(to))
+                now()
+            }
+            repeat(PAIRS) { i ->
+                val n = sizes[i % 5]
+                size(scenario, view, small.getValue(n))
+                Thread.sleep(400)
+                check("resized to $n", still.getValue(n))
             }
             scenario.onActivity { host.deleteHost() }
         }
@@ -526,14 +542,18 @@ class WidgetScreensTest {
         assertTrue("${mixed.size} drawings of two:\n" + mixed.joinToString("\n"), mixed.isEmpty())
     }
 
-    /** [words], without those of a list, which come when they come. */
-    private fun fixed(v: View): String = buildString {
+    /** Every text with its place, without those of a list, which come when they come, and without how long ago something was. */
+    private fun places(host: View): String = buildString {
+        val zero = IntArray(2).also(host::getLocationInWindow)
         fun go(x: View) {
             if (x.visibility != View.VISIBLE || x is AbsListView) return
-            if (x is TextView && x !is android.widget.Chronometer) append(x.text).append('|')
+            if (x is TextView && x !is android.widget.Chronometer && x.text.isNotEmpty()) {
+                val at = IntArray(2).also(x::getLocationInWindow)
+                append(x.text.replace(Regex("[0-9]+ (min|h|d)\\b"), "_")).append('@').append(at[0] - zero[0]).append(',').append(at[1] - zero[1]).append('|')
+            }
             if (x is ViewGroup) for (i in 0 until x.childCount) go(x.getChildAt(i))
         }
-        go(v)
+        go(host)
     }
 
     /** A finger on the tab [name]: down and up in the middle of its fifth of the row, as far as the system is concerned a real one. */
