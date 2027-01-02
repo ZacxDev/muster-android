@@ -609,7 +609,7 @@ class WidgetContentTest {
         for (h in listOf(323, 439)) for (name in listOf("clear", "numbers-only", "areas-empty", "clear-nobody-working", "clear-old", "areas-unknown", "older-server")) for (tab in WidgetTab.entries - WidgetTab.OVERVIEW) {
             val t = real(name, 375, h, tab = tab).texts()
             val own = t - WidgetTab.entries.map { words().tab(it) }.toSet()
-            val sentences = own.filter { ' ' in it }
+            val sentences = own.filter { ' ' in it && !Regex("[0-9]+ (min|h|d)").matches(it) } // two things may be as old
             assertEquals("$name $tab $h: $t", sentences.distinct(), sentences)
         }
         assertTrue("Nothing needs you" in real("clear", 375, 323).texts())

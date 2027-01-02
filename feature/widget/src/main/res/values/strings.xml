@@ -46,6 +46,7 @@
     <string name="widget_no_pages">No pages yet.</string>
     <string name="widget_was_none">Nothing here on %1$s.</string>
     <string name="widget_area_unknown">Not known. It may be turned off on your server.</string>
+    <string name="widget_no_chief">You have no chief here, or it is turned off.</string>
     <string name="widget_area_failed">This could not be read just now.</string>
     <string name="widget_area_unknown_short">not known</string>
     <string name="widget_area_old">Your muster server needs an update to show this.</string>

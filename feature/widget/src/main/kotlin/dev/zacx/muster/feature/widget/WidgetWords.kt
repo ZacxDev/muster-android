@@ -172,6 +172,7 @@ internal class WidgetWords(phone: Context) {
         return when {
             area == PhoneSummary.Area.NotServed -> s(R.string.widget_area_old)
             t == WidgetTab.ASKS -> headline(v)
+            n == null && t == WidgetTab.CHIEF && sum.chief == null && !sum.partial -> s(R.string.widget_no_chief)
             n == null -> s(if (sum.partial) R.string.widget_area_failed else R.string.widget_area_unknown)
             n > 0 -> counted(v, t).orEmpty()
             v.uncertain -> s(R.string.widget_was_none, stamp(v.readAt, v.now))

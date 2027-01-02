@@ -15,6 +15,8 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.SizeF
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.PixelCopy
 import android.view.View
 import android.view.ViewGroup
@@ -388,11 +390,11 @@ class WidgetScreensTest {
                 app.widgets.redrawWidgets()
             }
             val until = System.currentTimeMillis() + 30_000
-            while (tab(scenario, view, "Sessions") == null && System.currentTimeMillis() < until) Thread.sleep(200)
+            while (spoken(scenario, view).none { it.startsWith("Sessions tab") } && System.currentTimeMillis() < until) Thread.sleep(200)
             settle(scenario, view)
             for (name in listOf("Sessions", "Chief", "Pages", "Asks", "Overview", "Sessions")) {
-                val target = checkNotNull(tab(scenario, view, name)) { "no tab $name in ${words(view)}" }
-                took += name + " " + changed(scenario, view, name, problems) { scenario.onActivity { target.performClick() } } + " ms"
+                spoken(scenario, view).let { said -> if (said.none { it.startsWith("$name tab") }) problems += "no screen reader finds the tab $name: $said" }
+                took += name + " " + changed(scenario, view, name, problems) { tap(scenario, view, name) } + " ms"
                 settle(scenario, view)
                 scenario.onActivity {
                     walk(view) { v ->
@@ -421,11 +423,30 @@ class WidgetScreensTest {
         assertTrue(problems.joinToString("\n"), problems.isEmpty())
     }
 
-    /** The view that is the tab [name], by what a screen reader says of it. */
-    private fun tab(scenario: ActivityScenario<HomeScreenActivity>, host: View, name: String): View? {
-        var found: View? = null
-        scenario.onActivity { walk(host) { v -> if (v.contentDescription?.startsWith("$name tab") == true && v.hasOnClickListeners()) found = v } }
-        return found
+    /** A finger on the tab [name]: down and up in the middle of its fifth of the row, as far as the system is concerned a real one. */
+    private fun tap(scenario: ActivityScenario<HomeScreenActivity>, host: View, name: String) {
+        var x = 0f
+        var y = 0f
+        scenario.onActivity { a ->
+            val at = IntArray(2).also(host::getLocationOnScreen)
+            val n = WidgetTab.entries.indexOfFirst { it.key == name.lowercase() }
+            val nth = if (a.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL) 4 - n else n
+            x = at[0] + host.width * (nth + 0.5f) / 5
+            y = at[1] + 26 * a.resources.displayMetrics.density
+        }
+        val down = android.os.SystemClock.uptimeMillis()
+        for ((action, at) in listOf(MotionEvent.ACTION_DOWN to down, MotionEvent.ACTION_UP to down + 40)) {
+            val e = MotionEvent.obtain(down, at, action, x, y, 0).apply { source = InputDevice.SOURCE_TOUCHSCREEN }
+            assertTrue("the tap could not be made", instrumentation.uiAutomation.injectInputEvent(e, true))
+            e.recycle()
+        }
+    }
+
+    /** What a screen reader has to say, in the order of the views. */
+    private fun spoken(scenario: ActivityScenario<HomeScreenActivity>, host: View): List<String> {
+        val out = mutableListOf<String>()
+        scenario.onActivity { walk(host) { v -> v.contentDescription?.let { out += it.toString() } } }
+        return out
     }
 
     private fun size(scenario: ActivityScenario<HomeScreenActivity>, view: AppWidgetHostView, dp: Pair<Int, Int>) = scenario.onActivity { a ->
