@@ -687,9 +687,11 @@ private fun AsksBody(s: Scene, modifier: GlanceModifier) {
         Box(GlanceModifier.fillMaxWidth().padding(horizontal = Sizes.PANEL_MARGIN.dp)) {
             Top(s, GlanceModifier.fillMaxWidth().background(ImageProvider(R.drawable.widget_panel)).padding(Sizes.PANEL_PAD.dp))
         }
-        Spacer(GlanceModifier.height(Sizes.GAP.dp))
-        val rest = items(s)
-        if (rest.isNotEmpty() && s.plan.head > 0f) Rows(s, rest, GlanceModifier.fillMaxWidth().defaultWeight())
+        if (s.plan.head > 0f) {
+            Spacer(GlanceModifier.height(Sizes.GAP.dp))
+            val rest = items(s)
+            if (rest.isNotEmpty()) Rows(s, rest, GlanceModifier.fillMaxWidth().defaultWeight())
+        }
     }
 }
 

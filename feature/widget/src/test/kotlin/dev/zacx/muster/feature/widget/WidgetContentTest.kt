@@ -536,7 +536,8 @@ class WidgetContentTest {
         assertTrue(has(WidgetPlan.SMALL, "need you") && !has(WidgetPlan.SMALL, who))
         assertTrue(has(WidgetPlan.SQUARE, who) && has(WidgetPlan.SQUARE, question) && !has(WidgetPlan.SQUARE, "Compact"))
         assertTrue(listOf("2", "5", "3", "working", "finished").all { has(WidgetPlan.STRIP, it) } && !has(WidgetPlan.STRIP, who))
-        assertTrue(listOf(question, "Compact", "With photo", "Updated").all { x -> real("ready", 375, 208).texts().any { x in it } })
+        // Who asks, and that it is one of two: also in the two cells of a Galaxy S21.
+        assertTrue(listOf(who, question, "1 of 2", "Compact", "With photo", "Updated").all { x -> real("ready", 375, 208).texts().any { x in it } })
     }
 
     /** On a phone set to numbers only every tab has its number, no name, and the way to change that. */

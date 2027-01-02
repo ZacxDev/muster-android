@@ -318,8 +318,9 @@ internal data class WidgetPlan(
          */
         private fun asks(base: WidgetPlan, w: Float, v: WidgetView, fit: TextFit, words: WidgetWords, tall: Boolean): WidgetPlan {
             if (v.top == null) return base
-            val room = base.body - 2 * Sizes.PANEL_PAD - 2 * Sizes.GAP
             val list = base.head > 0f
+            // Over the card a gap, and under it one to the list. With no list the time stands there, which has its own air.
+            val room = base.body - 2 * Sizes.PANEL_PAD - Sizes.GAP - if (list) Sizes.GAP else 0f
             val others = (v.summary?.decisions?.size ?: 0) > 1 || v.unlisted > 0
             val p = card(base, w - 2 * (Sizes.PANEL_MARGIN + Sizes.PANEL_PAD), room, v, fit, words, list && others, tall)
             return if (p.answers.isNotEmpty() || (list && tall)) p.copy(panel = true) else base
