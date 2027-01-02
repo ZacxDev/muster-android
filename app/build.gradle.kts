@@ -14,8 +14,8 @@ android {
         applicationId = "dev.zacx.muster"
         minSdk = 30
         targetSdk = 36
-        versionCode = 18
-        versionName = "0.5.0"
+        versionCode = 21
+        versionName = "0.6.0"
     }
 
     buildTypes {

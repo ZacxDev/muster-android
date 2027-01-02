@@ -1,6 +1,6 @@
 # muster for Android: privacy policy
 
-Effective: 2027-01-01. Applies to the muster Android app (package
+Effective: 2027-01-02. Applies to the muster Android app (package
 `dev.zacx.muster`), from Google Play and from GitHub Releases.
 
 ## In short
