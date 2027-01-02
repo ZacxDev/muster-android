@@ -52,6 +52,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -499,9 +500,13 @@ class WidgetScreensTest {
      * stood where the time belongs, and the time was gone. So drawings that
      * differ are made in quick succession here, at ever other distances, and
      * each is held against the same one made in peace.
+     *
+     * Only at the largest text: there the plans of one size differ enough to
+     * show it (on Android 11; on 15 it was never seen), and it takes minutes.
      */
     @Test
     fun whatIsOnTheScreenIsOneDrawing() {
+        assumeTrue(look == "largest")
         val manager = AppWidgetManager.getInstance(app)
         val provider = ComponentName(app, MusterWidgetReceiver::class.java)
         instrumentation.uiAutomation.executeShellCommand("appwidget grantbind --package ${app.packageName} --user 0").use {
