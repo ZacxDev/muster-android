@@ -46,6 +46,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -61,13 +62,40 @@ import java.util.concurrent.TimeUnit
 private val SDK = android.os.Build.VERSION.SDK_INT
 
 /** How many quick pairs, and how many sizes, are drawn to find one that is mixed. */
-private const val PAIRS = 250
+private const val PAIRS = 10
 
 /** The widget's real parts over a made-up server that is never asked anything (no summary is due). */
 class WidgetTestApp : Application(), WidgetHost, StepUpHost {
     // The confirmation is only looked at here: nothing is paired, so nothing could be sent.
     override suspend fun stepUpPairing(tenant: String): StepUpHost.Pairing? = null
     override fun showOutcome(tenant: String, tag: String, title: String, path: String?, outcome: AskOutcome, ifShowing: Boolean) = Unit
+
+    /**
+     * Done once, in the middle of a drawing: after its layout number was taken,
+     * before that is kept. [skip]: how many drawings are let go by first.
+     */
+    fun whileDrawing(skip: Int, f: () -> Unit) {
+        this.skip = skip
+        stepIn = f
+    }
+    @Volatile private var stepIn: (() -> Unit)? = null
+    @Volatile private var skip = 0
+    private var inside = false
+
+    /** Glance asks for this whenever it builds a layout for the launcher, which makes it the moment for [whileDrawing]. */
+    override fun getPackageName(): String {
+        val f = stepIn
+        if (f != null && Looper.myLooper() == Looper.getMainLooper() && !inside && Throwable().stackTrace.any { it.methodName.startsWith("translateComposition") }) {
+            // One drawing is built without a pause on this thread, and asks many times.
+            inside = true
+            Handler(Looper.getMainLooper()).post { inside = false }
+            if (skip-- <= 0) {
+                stepIn = null
+                f()
+            }
+        }
+        return super.getPackageName()
+    }
 
     private val file = object : TenantsFile {
         val state = MutableStateFlow(Tenants(migrated = true))
@@ -492,9 +520,13 @@ class WidgetScreensTest {
                 return s
             }
             /** What is there once it is quiet; [want] has to be wrong twice, a second apart, to count. */
-            fun check(what: String, want: String) {
+            fun check(what: String, want: String, dp: Pair<Int, Int> = big) {
                 settle(scenario, view)
                 if (now() == want) return
+                // The host view puts a margin of its own back when the system hears of the app once more: that is no mixed drawing.
+                var margin = 0
+                scenario.onActivity { margin = view.paddingLeft }
+                if (margin != 0) size(scenario, view, dp)
                 Thread.sleep(1_000)
                 settle(scenario, view)
                 val had = now()
@@ -511,6 +543,29 @@ class WidgetScreensTest {
             }
             assertEquals("every tab looks different", 5, calm.values.toSet().size)
             val tabs = WidgetTab.entries
+            // 🔴 By force first: the second change comes while the first drawing is being built.
+            for (skip in 0..1) for (one in tabs) for (two in tabs) {
+                if (one == two) continue
+                runBlocking { app.widgets.showTab(id, tabs.first { it != one && it != two }) }
+                Thread.sleep(1_000)
+                settle(scenario, view)
+                val came = CountDownLatch(1)
+                app.whileDrawing(skip) {
+                    // The drawing stands still until the change is there, waiting for this very thread.
+                    val asked = CountDownLatch(1)
+                    CoroutineScope(Dispatchers.Default).launch { app.widgets.showTab(id, two); asked.countDown() }
+                    asked.await(3, TimeUnit.SECONDS)
+                    Thread.sleep(200)
+                    came.countDown()
+                }
+                runBlocking { app.widgets.showTab(id, one) }
+                // Glance may draw once only, and then there is no second one to step into.
+                if (!came.await(if (skip == 0) 15 else 2, TimeUnit.SECONDS)) {
+                    assertEquals("nothing was drawn to step into", 1, skip)
+                    runBlocking { app.widgets.showTab(id, two) }
+                }
+                check("${two.key} while ${one.key} is drawn ($skip)", calm.getValue(two))
+            }
             repeat(PAIRS) { i ->
                 val (one, two) = tabs[i % 5] to tabs[(i * 3 + 2) % 5]
                 // The later one has to come while the earlier one is being drawn, which is at another moment on every machine.
@@ -530,11 +585,22 @@ class WidgetScreensTest {
                 settle(scenario, view)
                 now()
             }
+            // 🔴 By force here too: the first drawing at a new size takes its time, so whatever else a resize sets off comes in the middle of it.
+            for (from in sizes) for (to in sizes) {
+                if (from == to) continue
+                size(scenario, view, small.getValue(from))
+                Thread.sleep(600)
+                settle(scenario, view)
+                app.whileDrawing(0) { Thread.sleep(400) }
+                size(scenario, view, small.getValue(to))
+                Thread.sleep(600)
+                check("$from, then $to slowly", still.getValue(to), small.getValue(to))
+            }
             repeat(PAIRS) { i ->
                 val n = sizes[i % 5]
                 size(scenario, view, small.getValue(n))
                 Thread.sleep(400)
-                check("resized to $n", still.getValue(n))
+                check("resized to $n", still.getValue(n), small.getValue(n))
             }
             scenario.onActivity { host.deleteHost() }
         }
