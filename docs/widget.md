@@ -23,7 +23,7 @@ read in full, and only all of its options together. One button stands out at mos
 | Tab | What it holds | Its count | Its heading opens |
 |---|---|---|---|
 | Overview | One line for each of the others; a tap on it goes to that tab | | muster's home page |
-| Chief | Everything your chief has in flight, in the server's order | what is in flight | the chat with your chief |
+| Chief | Everything your chief has in flight: what needs a look (it waits, failed, got stuck or went quiet), what is worked on, queued and finished, in the server's order | what is in flight | the chat with your chief |
 | Sessions | Every session that works, then those that went quiet | both | your sessions |
 | Asks | Everything that waits for you. The first is on a card with its answers, where there is room for all of it | what needs you, in the accent | your asks |
 | Pages | The pages that changed last, the newest first | all pages | your pages |
@@ -125,7 +125,9 @@ Only while a widget is placed, and only the servers a widget shows:
 
 - on every push from that server, and on the silent signal (below);
 - after an answer or a message was sent, when the app is opened, and on Refresh;
-- in the app's 15 minute job, to catch what was missed. With no widget placed the
+- in the app's 15 minute job, to catch what was missed. It is what finds a change
+  of the chief's work or of a page after the server was started anew: until the
+  phone has read once more, the server sends no signal for those two. With no widget placed the
   job reads nothing; it only makes sure that the server knows.
 
 Never because a tab was changed.

@@ -25,7 +25,8 @@
         <item quantity="one">%1$d page</item>
         <item quantity="other">%1$d pages</item>
     </plurals>
-    <string name="widget_waiting_state">waiting</string>
+    <!-- It waits for somebody, failed, got stuck or went quiet: the server calls all of that "waiting". -->
+    <string name="widget_waiting_state">needs a look</string>
     <string name="widget_queued">queued</string>
     <string name="widget_quiet_for">Quiet for %1$s</string>
     <string name="widget_updated_ago">Updated %1$s ago</string>

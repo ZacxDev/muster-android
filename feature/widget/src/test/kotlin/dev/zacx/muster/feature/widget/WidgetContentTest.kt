@@ -650,8 +650,10 @@ class WidgetContentTest {
     @Test
     fun anUnknownStateIsStillARow() {
         val t = real("ready", 375, 439, tab = WidgetTab.CHIEF).texts()
-        assertTrue("$t", t.containsAll(listOf("Something newer", "Research", "Waiting · Research", "Working · Photo upload fix", "Queued", "Finished")))
+        assertTrue("$t", t.containsAll(listOf("Something newer", "Research", "Needs a look · Research", "Working · Photo upload fix", "Queued", "Finished")))
         assertTrue(t.none { "dreaming" in it })
+        // Nobody has the third one yet: its state alone, and nothing that separates it from nothing.
+        assertTrue("$t", t.none { it.trim().startsWith("·") || it.trim().endsWith("·") })
     }
 
     /** A name that is the first line of a text with its markup is drawn as a name. */
