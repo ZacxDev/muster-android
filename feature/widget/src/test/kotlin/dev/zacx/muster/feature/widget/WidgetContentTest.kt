@@ -606,6 +606,8 @@ class WidgetContentTest {
         for (h in listOf(208, 323, 439)) {
             val t = real("ready", 375, h, tab = WidgetTab.OVERVIEW).texts()
             assertTrue("$h: $t", "Chief: 7 in flight" in t && "Latest page · 5 min" in t)
+            // The tab counts 6.
+            assertTrue("$h: $t", "1 quiet · Search speed-up, Photo upload fix" in t)
             // What is stuck comes before a new message: a line with a count alone looks calm.
             assertTrue("$h: $t", "1 needs a look · 1 new message" in t)
         }

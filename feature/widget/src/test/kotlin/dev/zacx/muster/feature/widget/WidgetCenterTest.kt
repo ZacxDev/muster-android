@@ -465,6 +465,22 @@ class WidgetCenterTest {
         assertEquals("and nothing is read", 0, seen.size)
     }
 
+    /** A tap on Refresh that fails is tried once more by itself, and not again; "Updating…" stands until that is over. */
+    @Test
+    fun aRefreshThatFailsIsTriedOnceMore() = runBlocking {
+        placed()
+        val left = AtomicInteger(1)
+        answer = { if (left.getAndDecrement() > 0) MockResponse.Builder().code(503).build() else fresh() }
+        center.refreshAsked(1)
+        assertEquals(2, seen.size)
+        assertEquals(listOf(WidgetCenter.RETRY_MS), paused)
+        assertFalse(center.view(1).unreachable)
+        answer = { MockResponse.Builder().code(503).build() }
+        center.refreshAsked(1)
+        assertEquals("one more, and then it says so", 4, seen.size)
+        assertTrue(center.view(1).unreachable && !center.view(1).refreshing)
+    }
+
     /** What the version before this one kept was not asked for these parts. The first good read settles it, an unchanged answer too: then the server is old. */
     @Test
     fun afterAnUpdateOfTheAppTheServerIsNotBlamedBeforeItWasAsked() = runBlocking {

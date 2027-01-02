@@ -43,7 +43,9 @@ internal object Overview {
         val n = sum.counts.working ?: return unknown(WidgetTab.SESSIONS, words, fits)
         val names = sum.agents.filter { it.state == PhoneSummary.AgentState.WORKING }.joinToString(", ") { it.name }
         val quiet = sum.counts.quiet?.takeIf { it > 0 }?.let { words.named(it, R.string.widget_quiet) }.orEmpty()
-        return line(WidgetTab.SESSIONS, listOf(words.named(n.takeIf { it > 0 || !v.uncertain }, R.string.widget_working)), names.ifEmpty { quiet }, words, fits)
+        // The tab counts both, so the quiet ones are said here too, or the two numbers seem to disagree.
+        val detail = listOf(quiet, names).filter { it.isNotEmpty() }.joinToString(" · ")
+        return line(WidgetTab.SESSIONS, listOf(words.named(n.takeIf { it > 0 || !v.uncertain }, R.string.widget_working)), detail, words, fits)
     }
 
     private fun chief(v: WidgetView, sum: PhoneSummary, words: WidgetWords, fits: (String) -> Boolean): Line {

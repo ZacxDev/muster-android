@@ -137,7 +137,8 @@ pages that changed last, and when; and how many new messages your chief has.
 Only while a widget is placed, and only the servers a widget shows:
 
 - on every push from that server, and on the silent signal (below);
-- after an answer or a message was sent, when the app is opened, and on Refresh;
+- after an answer or a message was sent, when the app is opened, and on Refresh
+  (which tries once more by itself, two seconds later, when it failed);
 - in the app's 15 minute job, to catch what was missed. It is what finds a change
   of the chief's work or of a page after the server was started anew: until the
   phone has read once more, the server sends no signal for those two. With no widget placed the
@@ -236,5 +237,8 @@ that are such callbacks change nothing but which tab is drawn and how fresh it i
   with large text and written from the right; the pictures are the
   `widget-screens-api…` artifacts of the run. **Look at them** after a change to
   the drawing. `tab-times.txt` among them says how long each tap on a tab took there.
+- A launcher may put a margin of its own inside the widget. One UI 7 did on a
+  Galaxy S21 after the launcher was restarted, about 10 dp on each side, until
+  another tab was opened. Nothing in this app sets it or can take it away.
 - What no emulator shows: another maker's launcher and its cell sizes, how taps
   behave on a locked phone, how long a push takes, and battery use.

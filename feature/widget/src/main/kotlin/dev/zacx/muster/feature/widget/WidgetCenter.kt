@@ -315,7 +315,13 @@ class WidgetCenter(
         try {
             redrawWidgets(t)
             // Not now: say so, or the button seems to do nothing.
-            if (refresh(t) == Outcome.LATER) soon.update { it + t }
+            var out = refresh(t)
+            // Somebody is looking at it: a connection that was just waking up gets a second chance, and only one.
+            if (out == Outcome.FAILED) {
+                pauseFor(RETRY_MS)
+                out = refresh(t)
+            }
+            if (out == Outcome.LATER) soon.update { it + t }
         } finally {
             asked.update { it - t }
             redrawWidgets(t)
@@ -501,6 +507,9 @@ class WidgetCenter(
         /** The most reads of one server in a minute, for whatever reason: a third of what muster allows the phone. */
         const val READS_A_MINUTE = 20
         private const val MINUTE_MS = 60_000L
+
+        /** Between a tap on Refresh that failed and its one repetition. */
+        const val RETRY_MS = 2_000L
         private const val JOB_LOST_MS = 120_000L
 
         fun from(context: Context): WidgetCenter? = (context.applicationContext as? WidgetHost)?.widgets
