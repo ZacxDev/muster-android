@@ -14,6 +14,7 @@ import android.graphics.Rect
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.SizeF
 import android.view.InputDevice
 import android.view.MotionEvent
@@ -52,6 +53,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.time.Instant
+import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -71,6 +74,16 @@ class WidgetTestApp : Application(), WidgetHost, StepUpHost {
     val tenants = TenantRepository(file, { DeviceRecord() }, {})
     val store by lazy { SnapshotStore(File(noBackupFilesDir, "widget"), AesGcmAead.androidKeystore()) }
 
+    /**
+     * 🔴 The widget's clock in these tests is set, not the runner's: what is
+     * drawn must not depend on the hour of the run. It begins on a Wednesday at
+     * 22:38, whose "Wed 10:38 PM" is as wide as a time gets, and goes on from
+     * there, far enough from midnight. Every other hour is WidgetContentTest's.
+     */
+    private val begin = ZonedDateTime.of(2030, 1, 2, 22, 38, 0, 0, ZoneId.systemDefault()).toInstant().toEpochMilli()
+    private val started = SystemClock.elapsedRealtime()
+    fun now(): Long = begin + SystemClock.elapsedRealtime() - started
+
     override val widgets by lazy {
         WidgetCenter(
             this, tenants, store, WidgetBindings(this),
@@ -78,7 +91,7 @@ class WidgetTestApp : Application(), WidgetHost, StepUpHost {
             api = { while (true) Thread.sleep(60_000); @Suppress("UNREACHABLE_CODE") DeviceApi(it) },
             readConfig = { error("not in this test") }, onRevoked = {}, advertise = {},
             open = { _, path -> Intent(Intent.ACTION_VIEW).setPackage(packageName).putExtra("path", path) },
-            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default), clock = ::now,
         )
     }
 
@@ -154,7 +167,7 @@ class WidgetScreensTest {
         servesState = true, servesActions = true, servesChiefMessage = true,
     )
 
-    private fun ago(min: Int) = Instant.ofEpochMilli(System.currentTimeMillis() - min * 60_000L).toString()
+    private fun ago(min: Int) = Instant.ofEpochMilli(app.now() - min * 60_000L).toString()
 
     private fun body(
         needs: String = "2",
@@ -183,7 +196,7 @@ class WidgetScreensTest {
         "decisions":$decisions,"agents":$agents,"chief":{"unread":1,"path":"/agents/1"}$more}"""
 
     private fun held(body: String?, ageMin: Int = 0, problem: ReadProblem = ReadProblem.NONE, note: AnswerNote? = null) =
-        WidgetSnapshot(device = 7, asked = "chief_work,pages", body = body, etag = "\"e\"", readAt = System.currentTimeMillis() - ageMin * 60_000L, problem = problem, note = note)
+        WidgetSnapshot(device = 7, asked = "chief_work,pages", body = body, etag = "\"e\"", readAt = app.now() - ageMin * 60_000L, problem = problem, note = note)
 
     private val longAsk = """[{"id":"ask:1","who":"Payment provider migration","since":"${ago(200)}","path":"/asks/1",
         "line":"The old provider stops on Friday. Should I move every customer now, or only the new ones and the rest next week, as you said before?",
@@ -224,9 +237,9 @@ class WidgetScreensTest {
         "old" to (paired to held(body(), ageMin = 30 * 60)),
         "unreachable" to (paired to held(body(needs = "0", decisions = "[]"), ageMin = 9, problem = ReadProblem.UNREACHABLE)),
         "numbers" to (paired to held(body(detail = "numbers"))),
-        "sending" to (paired to held(body(), note = AnswerNote(1, AnswerNote.State.SENDING, at = System.currentTimeMillis()))),
+        "sending" to (paired to held(body(), note = AnswerNote(1, AnswerNote.State.SENDING, at = app.now()))),
         "failed" to (
-            paired to held(body(), note = AnswerNote(1, AnswerNote.State.FAILED, "Not sent: muster could not be reached. Tap the button again.", System.currentTimeMillis()))
+            paired to held(body(), note = AnswerNote(1, AnswerNote.State.FAILED, "Not sent: muster could not be reached. Tap the button again.", app.now()))
             ),
         // The most the server may send: it all has to reach the launcher in one piece.
         "many" to (
@@ -421,6 +434,96 @@ class WidgetScreensTest {
         }
         File(out, "tab-times.txt").writeText(took.joinToString("\n"))
         assertTrue(problems.joinToString("\n"), problems.isEmpty())
+    }
+
+    /**
+     * 🔴 What is on the screen is ONE drawing. Two that follow each other
+     * closely can get the same layout number from Glance, and the launcher then
+     * writes the later one's words into the places of the earlier one: a count
+     * stood where the time belongs, and the time was gone. So drawings are made
+     * in quick pairs here, further and further apart, and each is held against
+     * the same one in a view that never held another.
+     */
+    @Test
+    fun whatIsOnTheScreenIsOneDrawing() {
+        val manager = AppWidgetManager.getInstance(app)
+        val provider = ComponentName(app, MusterWidgetReceiver::class.java)
+        instrumentation.uiAutomation.executeShellCommand("appwidget grantbind --package ${app.packageName} --user 0").use {
+            android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes()
+        }
+        val mixed = mutableListOf<String>()
+        ActivityScenario.launch(HomeScreenActivity::class.java).use { scenario ->
+            lateinit var host: AppWidgetHost
+            lateinit var view: AppWidgetHostView
+            var id = 0
+            val held = states().getValue("numbers")
+            app.show(held.first)
+            fun fresh(a: HomeScreenActivity) {
+                a.root.removeAllViews()
+                view = host.createView(a, id, manager.getAppWidgetInfo(id))
+                a.root.addView(view)
+            }
+            scenario.onActivity { a ->
+                host = AppWidgetHost(a, 3)
+                host.deleteHost()
+                id = host.allocateAppWidgetId()
+                assertTrue(manager.bindAppWidgetIdIfAllowed(id, provider))
+                WidgetBindings(app).choose(id, "t1")
+                host.startListening()
+                fresh(a)
+            }
+            size(scenario, view, tabbed.getValue("s21-4x2"))
+            Thread.sleep(3_000)
+            runBlocking {
+                app.store.update("t1") { held.second }
+                app.widgets.redrawWidgets()
+            }
+            Thread.sleep(3_000)
+            settle(scenario, view)
+            fun compare(what: String, dp: Pair<Int, Int>) {
+                settle(scenario, view)
+                var had = ""
+                scenario.onActivity { had = fixed(view) }
+                scenario.onActivity { fresh(it) }
+                size(scenario, view, dp)
+                settle(scenario, view)
+                var want = ""
+                scenario.onActivity { want = fixed(view) }
+                if (had != want) mixed += "$what: '$had' instead of '$want'"
+            }
+            val tabs = WidgetTab.entries
+            repeat(40) { i ->
+                val (one, two) = tabs[i % 5] to tabs[(i + 2) % 5]
+                val gap = i * 8L
+                runBlocking { app.widgets.showTab(id, one) }
+                Thread.sleep(gap)
+                runBlocking { app.widgets.showTab(id, two) }
+                compare("${one.key}, then ${two.key} after $gap ms", tabbed.getValue("s21-4x2"))
+            }
+            // And as it was found: one size after another.
+            val sizes = listOf("landscape-4x1", "2x2-narrow", "2x1", "2x2", "4x1")
+            repeat(20) { i ->
+                val (from, to) = sizes[i % 5] to sizes[(i + 1) % 5]
+                size(scenario, view, small.getValue(from))
+                settle(scenario, view)
+                size(scenario, view, small.getValue(to))
+                Thread.sleep(1_000)
+                compare("$from, then $to", small.getValue(to))
+            }
+            scenario.onActivity { host.deleteHost() }
+        }
+        File(out, "mixed.txt").writeText(mixed.joinToString("\n"))
+        assertTrue("${mixed.size} drawings of two:\n" + mixed.joinToString("\n"), mixed.isEmpty())
+    }
+
+    /** [words], without those of a list, which come when they come. */
+    private fun fixed(v: View): String = buildString {
+        fun go(x: View) {
+            if (x.visibility != View.VISIBLE || x is AbsListView) return
+            if (x is TextView && x !is android.widget.Chronometer) append(x.text).append('|')
+            if (x is ViewGroup) for (i in 0 until x.childCount) go(x.getChildAt(i))
+        }
+        go(v)
     }
 
     /** A finger on the tab [name]: down and up in the middle of its fifth of the row, as far as the system is concerned a real one. */

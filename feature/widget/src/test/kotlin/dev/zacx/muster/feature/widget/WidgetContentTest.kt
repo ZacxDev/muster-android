@@ -249,6 +249,42 @@ class WidgetContentTest {
     }
 
     /**
+     * 🔴 The time is there whole at every hour of every day, in 12 hours and in
+     * 24, just after midnight and when it is yesterday's: also in the
+     * narrowest two cells with the largest text, where it is tightest.
+     */
+    @Test
+    fun theTimeFitsAtEveryHour() {
+        val zone = java.util.TimeZone.getDefault()
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"))
+        val context = scaled(2f)
+        val fit = AndroidTextFit(context)
+        var seen = 0
+        try {
+            val midnight = 1_767_571_200_000L // Monday, 2026-01-05T00:00Z
+            for (hours in listOf("12", "24")) {
+                android.provider.Settings.System.putString(base.contentResolver, android.provider.Settings.System.TIME_12_24, hours)
+                for (day in 0..6) for (min in listOf(0, 1, 9 * 60 + 59, 12 * 60, 12 * 60 + 58, 20 * 60 + 38, 22 * 60 + 58, 23 * 60 + 59)) for (age in listOf(0, 2, 24 * 60)) {
+                    val now = midnight + (day * 24 * 60 + min) * 60_000L
+                    val read = now - age * 60_000L
+                    for (size in listOf(DpSize(114.dp, 204.dp), DpSize(130.dp, 102.dp), DpSize(244.dp, 86.dp), DpSize(375.dp, 208.dp))) {
+                        val v = everyState().getValue("numbers-only").copy(now = now, readAt = read, sizes = listOf(size))
+                        val e = nodes(v, WidgetPlan.shownIn(size), context = context).first { it.tag() == Tags.AGE } as EmittableWithText
+                        val w = WidgetWords(context)
+                        val day1 = w.stamp(read, now).substringBefore(", ")
+                        assertTrue("$hours h, $now, $age min old at $size: '${e.text}'", w.stamp(read, now) in e.text || (", " in w.stamp(read, now) && e.text.endsWith(day1)))
+                        assertTrue("$hours h, $size: '${e.text}' is cut", fit.width(e.text, e.style!!.fontSize!!.value) <= size.width.value - 24)
+                        seen++
+                    }
+                }
+            }
+        } finally {
+            java.util.TimeZone.setDefault(zone)
+        }
+        assertEquals(2 * 7 * 8 * 3 * 4, seen)
+    }
+
+    /**
      * 🔴 The weekday is in the time from the first drawing on, in the language
      * of the words around it and the phone's own choice of 12 or 24 hours:
      * nobody can add it to a widget that is no longer drawn. What is older has
