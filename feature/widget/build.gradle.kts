@@ -20,6 +20,8 @@ android {
     }
     testOptions {
         unitTests.isIncludeAndroidResources = true
+        // CI's log is the only report there is: say what failed, not only where.
+        unitTests.all { it.testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL } }
     }
 }
 
