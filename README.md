@@ -428,8 +428,13 @@ The browser may ask you to sign in to muster there.
 ### The home screen widget
 
 One resizable widget in muster's own look: "does anything need me?" at 2×1, and
-from 4×2 up tabs for an overview, the chief's work, sessions, asks and pages. What it can read and show, when it reads, and what a tap
-may do: [docs/widget.md](docs/widget.md).
+from 4×2 up tabs for an overview, the chief's work, sessions, asks and pages.
+**Tabs change with a tap.** Several of these widgets in a launcher's stack may be
+swiped between; that depends on the launcher and is not confirmed on a real phone
+yet. The Chief and Pages tabs need a muster server with ZacxDev/muster#1662 in it,
+which is not released yet; on an older one they say that it needs an update. What
+it can read and show, when it reads, and what a tap may do:
+[docs/widget.md](docs/widget.md).
 
 ### Not in Phase 1
 
