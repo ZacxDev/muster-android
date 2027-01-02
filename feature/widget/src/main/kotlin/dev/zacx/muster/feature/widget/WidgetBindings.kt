@@ -4,6 +4,7 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.os.Build
+import android.os.Bundle
 import android.util.SizeF
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -26,8 +27,11 @@ class WidgetBindings(private val context: Context) {
      * The sizes the launcher says widget [appWidgetId] has now (upright and on
      * its side, folded and not), dp; none when it does not say.
      */
-    fun sizes(appWidgetId: Int): List<DpSize> = runCatching {
-        val o = AppWidgetManager.getInstance(context).getAppWidgetOptions(appWidgetId)
+    fun sizes(appWidgetId: Int): List<DpSize> =
+        runCatching { AppWidgetManager.getInstance(context).getAppWidgetOptions(appWidgetId) }.getOrNull()?.let(::sizes).orEmpty()
+
+    /** The same, of a widget's options [o]. */
+    fun sizes(o: Bundle): List<DpSize> = runCatching {
         val exact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             @Suppress("DEPRECATION") // the typed form is from Android 13
             o.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES).orEmpty().map { DpSize(it.width.dp, it.height.dp) }
