@@ -63,7 +63,7 @@ import java.util.concurrent.atomic.AtomicInteger
 private val SDK = android.os.Build.VERSION.SDK_INT
 
 /** How many quick pairs, and how many sizes, are drawn to find one that is mixed. */
-private const val PAIRS = 10
+private const val PAIRS = 60
 
 /** The widget's real parts over a made-up server that is never asked anything (no summary is due). */
 class WidgetTestApp : Application(), WidgetHost, StepUpHost {
@@ -637,14 +637,14 @@ class WidgetScreensTest {
         Thread.sleep(50)
     }
 
-    /** Every text with its place, without those of a list, which come when they come, and without how long ago something was. */
+    /** Every text with the place where it starts, without those of a list, which come when they come, and without how long ago something was. */
     private fun places(host: View): String = buildString {
         val zero = IntArray(2).also(host::getLocationInWindow)
         fun go(x: View) {
             if (x.visibility != View.VISIBLE || x is AbsListView) return
             if (x is TextView && x !is android.widget.Chronometer && x.text.isNotEmpty()) {
                 val at = IntArray(2).also(x::getLocationInWindow)
-                append(x.text.replace(Regex("\\p{Cf}"), "").replace(Regex("[0-9]+ (min|h|d)\\b"), "_")).append('@').append(at[0] - zero[0]).append(',').append(at[1] - zero[1]).append('|')
+                append(x.text.replace(Regex("\\p{Cf}"), "").replace(Regex("[0-9]+ (min|h|d)\\b"), "_")).append('@').append(at[0] - zero[0] + if (x.layoutDirection == View.LAYOUT_DIRECTION_RTL) x.width else 0).append(',').append(at[1] - zero[1]).append('|')
             }
             if (x is ViewGroup) for (i in 0 until x.childCount) go(x.getChildAt(i))
         }
