@@ -533,8 +533,12 @@ class WidgetScreensTest {
                 if (had != want) mixed += "$what: '$had' instead of '$want'"
             }
 
-            hold("ready")
-            Thread.sleep(3_000)
+            // What was done for the widgets of the test before may still take away what is held.
+            for (again in 1..10) {
+                hold("ready")
+                Thread.sleep(3_000)
+                if ("Launch checklist" in now()) break
+            }
             val calm = WidgetTab.entries.associateWith { t ->
                 runBlocking { app.widgets.showTab(id, t) }
                 Thread.sleep(2_000)
@@ -556,6 +560,7 @@ class WidgetScreensTest {
                     CoroutineScope(Dispatchers.Default).launch { app.widgets.showTab(id, two); asked.countDown() }
                     asked.await(3, TimeUnit.SECONDS)
                     Thread.sleep(200)
+                    holdStorage()
                     came.countDown()
                 }
                 runBlocking { app.widgets.showTab(id, one) }
@@ -586,15 +591,15 @@ class WidgetScreensTest {
                 now()
             }
             // 🔴 By force here too: the first drawing at a new size takes its time, so whatever else a resize sets off comes in the middle of it.
-            for (from in sizes) for (to in sizes) {
+            for (skip in 0..1) for (from in sizes) for (to in sizes) {
                 if (from == to) continue
                 size(scenario, view, small.getValue(from))
                 Thread.sleep(600)
                 settle(scenario, view)
-                app.whileDrawing(0) { Thread.sleep(400) }
+                app.whileDrawing(skip) { Thread.sleep(300); holdStorage() }
                 size(scenario, view, small.getValue(to))
                 Thread.sleep(600)
-                check("$from, then $to slowly", still.getValue(to), small.getValue(to))
+                check("$from, then $to slowly ($skip)", still.getValue(to), small.getValue(to))
             }
             repeat(PAIRS) { i ->
                 val n = sizes[i % 5]
@@ -608,6 +613,17 @@ class WidgetScreensTest {
         assertTrue("${mixed.size} drawings of two:\n" + mixed.joinToString("\n"), mixed.isEmpty())
     }
 
+    /**
+     * Everything that waits for the disk waits a little longer: the layout
+     * number of the drawing that is being built is then not kept yet when the
+     * next change comes. It lasts less than the pause that the widget makes
+     * between two drawings ([WidgetCenter.views]).
+     */
+    private fun holdStorage() {
+        repeat(64) { CoroutineScope(Dispatchers.IO).launch { Thread.sleep(150) } }
+        Thread.sleep(30)
+    }
+
     /** Every text with its place, without those of a list, which come when they come, and without how long ago something was. */
     private fun places(host: View): String = buildString {
         val zero = IntArray(2).also(host::getLocationInWindow)
@@ -615,7 +631,7 @@ class WidgetScreensTest {
             if (x.visibility != View.VISIBLE || x is AbsListView) return
             if (x is TextView && x !is android.widget.Chronometer && x.text.isNotEmpty()) {
                 val at = IntArray(2).also(x::getLocationInWindow)
-                append(x.text.replace(Regex("[0-9]+ (min|h|d)\\b"), "_")).append('@').append(at[0] - zero[0]).append(',').append(at[1] - zero[1]).append('|')
+                append(x.text.replace(Regex("\\p{Cf}"), "").replace(Regex("[0-9]+ (min|h|d)\\b"), "_")).append('@').append(at[0] - zero[0]).append(',').append(at[1] - zero[1]).append('|')
             }
             if (x is ViewGroup) for (i in 0 until x.childCount) go(x.getChildAt(i))
         }
