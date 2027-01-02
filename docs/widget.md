@@ -222,6 +222,14 @@ that are such callbacks change nothing but which tab is drawn and how fresh it i
 - The launcher picks among a few layouts (`WidgetPlan.SIZES`), but each is
   planned for the size that the launcher says the widget really has. Only the one
   that is shown carries every row: all of them go to the launcher in one piece.
+- 🔴 **One drawing at a time.** Glance (1.2.0, and 1.3.0-alpha02 as well) keeps a
+  layout's number only after the drawing went out. A change in between can make it
+  forget, the next drawing gets the same number, and the launcher writes its words
+  into the places of the one before: on Android 11 a count stood where the time
+  belongs, and the time was gone. So up to Android 12 a resize is left to Glance
+  alone, and `WidgetCenter.views` hands on a change only when the drawing before it
+  is done. What is left: up to Android 12, two resizes while the phone's storage is
+  stuck in between. The next drawing of another shape puts it right.
 - Each tab has a layout of its own (the line under the open tab sees to that), so
   the launcher builds the list anew and it starts at its top.
 - Words are English on every phone, so numbers, days and times are too
@@ -231,6 +239,8 @@ that are such callbacks change nothing but which tab is drawn and how fresh it i
   is: what is signed is the answer to exactly what was asked.
 - A server's 404 alone does not mean "too old": its config has to say so. A part
   that it leaves out of the summary does (`PhoneSummary.Area.NotServed`).
+- The pictures are taken with a set clock. That the time fits at every hour is
+  `WidgetContentTest`'s.
 - `scripts/widget-screens` photographs every tab at every size on an emulator
   and fails when anything is cut off or does not say when it is from. CI runs it, when
   the widget or what it is built from changed (`scripts/widget-changed`), on Android 11 and 15,

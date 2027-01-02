@@ -14,6 +14,7 @@ import android.graphics.Rect
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.SizeF
 import android.view.InputDevice
 import android.view.MotionEvent
@@ -43,19 +44,29 @@ import dev.zacx.muster.feature.stepup.StepUpHost
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.time.Instant
+import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 private val SDK = android.os.Build.VERSION.SDK_INT
+
+/** How many quick pairs, and how many sizes, are drawn to find one that is mixed. */
+private const val PAIRS = 10
 
 /** The widget's real parts over a made-up server that is never asked anything (no summary is due). */
 class WidgetTestApp : Application(), WidgetHost, StepUpHost {
@@ -63,13 +74,63 @@ class WidgetTestApp : Application(), WidgetHost, StepUpHost {
     override suspend fun stepUpPairing(tenant: String): StepUpHost.Pairing? = null
     override fun showOutcome(tenant: String, tag: String, title: String, path: String?, outcome: AskOutcome, ifShowing: Boolean) = Unit
 
+    /**
+     * Done once, in the middle of a drawing: after its layout number was taken,
+     * before that is kept. [skip]: how many drawings are let go by first.
+     */
+    fun whileDrawing(skip: Int, f: () -> Unit) {
+        this.skip = skip
+        stepIn = f
+    }
+    @Volatile private var stepIn: (() -> Unit)? = null
+    @Volatile private var skip = 0
+    private var inside = false
+
+    /** Nothing is waiting for a drawing any more. */
+    fun goOn() {
+        stepIn = null
+        drawings.incrementAndGet()
+    }
+
+    /** How many drawings have begun. */
+    val drawings = AtomicInteger()
+
+    /** Glance asks for this whenever it builds a layout for the launcher, which makes it the moment for [whileDrawing]. */
+    override fun getPackageName(): String {
+        if (Looper.myLooper() == Looper.getMainLooper() && !inside && Throwable().stackTrace.any { it.methodName.startsWith("translateComposition") }) {
+            // One drawing is built without a pause on this thread, and asks many times.
+            inside = true
+            Handler(Looper.getMainLooper()).post { inside = false }
+            drawings.incrementAndGet()
+            val f = stepIn
+            if (f != null && skip-- <= 0) {
+                stepIn = null
+                f()
+            }
+        }
+        return super.getPackageName()
+    }
+
+    /** How long the app needs, ms, to find out what a widget shows. */
+    @Volatile var slowly = 0L
+
     private val file = object : TenantsFile {
         val state = MutableStateFlow(Tenants(migrated = true))
-        override val data: Flow<Tenants> = state
+        override val data: Flow<Tenants> = state.onEach { delay(slowly) }
         override suspend fun write(t: Tenants) { state.value = t }
     }
     val tenants = TenantRepository(file, { DeviceRecord() }, {})
     val store by lazy { SnapshotStore(File(noBackupFilesDir, "widget"), AesGcmAead.androidKeystore()) }
+
+    /**
+     * 🔴 The widget's clock in these tests is set, not the runner's: what is
+     * drawn must not depend on the hour of the run. It begins on a Wednesday at
+     * 22:38, whose "Wed 10:38 PM" is as wide as a time gets, and goes on from
+     * there, far enough from midnight. Every other hour is WidgetContentTest's.
+     */
+    private val begin = ZonedDateTime.of(2030, 1, 2, 22, 38, 0, 0, ZoneId.systemDefault()).toInstant().toEpochMilli()
+    private val started = SystemClock.elapsedRealtime()
+    fun now(): Long = begin + SystemClock.elapsedRealtime() - started
 
     override val widgets by lazy {
         WidgetCenter(
@@ -78,7 +139,7 @@ class WidgetTestApp : Application(), WidgetHost, StepUpHost {
             api = { while (true) Thread.sleep(60_000); @Suppress("UNREACHABLE_CODE") DeviceApi(it) },
             readConfig = { error("not in this test") }, onRevoked = {}, advertise = {},
             open = { _, path -> Intent(Intent.ACTION_VIEW).setPackage(packageName).putExtra("path", path) },
-            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default), clock = ::now,
         )
     }
 
@@ -154,7 +215,7 @@ class WidgetScreensTest {
         servesState = true, servesActions = true, servesChiefMessage = true,
     )
 
-    private fun ago(min: Int) = Instant.ofEpochMilli(System.currentTimeMillis() - min * 60_000L).toString()
+    private fun ago(min: Int) = Instant.ofEpochMilli(app.now() - min * 60_000L).toString()
 
     private fun body(
         needs: String = "2",
@@ -183,7 +244,7 @@ class WidgetScreensTest {
         "decisions":$decisions,"agents":$agents,"chief":{"unread":1,"path":"/agents/1"}$more}"""
 
     private fun held(body: String?, ageMin: Int = 0, problem: ReadProblem = ReadProblem.NONE, note: AnswerNote? = null) =
-        WidgetSnapshot(device = 7, asked = "chief_work,pages", body = body, etag = "\"e\"", readAt = System.currentTimeMillis() - ageMin * 60_000L, problem = problem, note = note)
+        WidgetSnapshot(device = 7, asked = "chief_work,pages", body = body, etag = "\"e\"", readAt = app.now() - ageMin * 60_000L, problem = problem, note = note)
 
     private val longAsk = """[{"id":"ask:1","who":"Payment provider migration","since":"${ago(200)}","path":"/asks/1",
         "line":"The old provider stops on Friday. Should I move every customer now, or only the new ones and the rest next week, as you said before?",
@@ -224,9 +285,9 @@ class WidgetScreensTest {
         "old" to (paired to held(body(), ageMin = 30 * 60)),
         "unreachable" to (paired to held(body(needs = "0", decisions = "[]"), ageMin = 9, problem = ReadProblem.UNREACHABLE)),
         "numbers" to (paired to held(body(detail = "numbers"))),
-        "sending" to (paired to held(body(), note = AnswerNote(1, AnswerNote.State.SENDING, at = System.currentTimeMillis()))),
+        "sending" to (paired to held(body(), note = AnswerNote(1, AnswerNote.State.SENDING, at = app.now()))),
         "failed" to (
-            paired to held(body(), note = AnswerNote(1, AnswerNote.State.FAILED, "Not sent: muster could not be reached. Tap the button again.", System.currentTimeMillis()))
+            paired to held(body(), note = AnswerNote(1, AnswerNote.State.FAILED, "Not sent: muster could not be reached. Tap the button again.", app.now()))
             ),
         // The most the server may send: it all has to reach the launcher in one piece.
         "many" to (
@@ -325,9 +386,18 @@ class WidgetScreensTest {
                         }
                         scenario.onActivity { if (view.paddingLeft != 0) problems += "$look $state $name: the test's own margin is back" }
                         val shot = if (name in tabbed && held.second?.body != null) "$state--$name--${tab.ordinal + 1}-${tab.key}" else "$state--$name"
-                        photograph(scenario, view, File(out, "$shot.png"))
                         pictures++
-                        scenario.onActivity { problems += (cutOff(view) + noTime(view, held.second)).map { "$look $shot: $it" } }
+                        // A new drawing may come between the picture and the look at it, and its texts are not laid out yet
+                        // then. So what is wrong has to be wrong twice, with a pause between; the picture is the last one.
+                        var wrong = emptyList<String>()
+                        for (again in 1..2) {
+                            photograph(scenario, view, File(out, "$shot.png"))
+                            scenario.onActivity { wrong = cutOff(view) + noTime(view, held.second) }
+                            if (wrong.isEmpty()) break
+                            Thread.sleep(500)
+                            settle(scenario, view)
+                        }
+                        problems += wrong.map { "$look $shot: $it" }
                     }
                 }
             }
@@ -421,6 +491,184 @@ class WidgetScreensTest {
         }
         File(out, "tab-times.txt").writeText(took.joinToString("\n"))
         assertTrue(problems.joinToString("\n"), problems.isEmpty())
+    }
+
+    /**
+     * 🔴 What is on the screen is ONE drawing. Two that follow each other
+     * closely can get the same layout number from Glance, and the launcher then
+     * writes the later one's words into the places of the earlier one: a count
+     * stood where the time belongs, and the time was gone. So drawings that
+     * differ are made in quick succession here, at ever other distances, and
+     * each is held against the same one made in peace.
+     *
+     * Only at the largest text: there the plans of one size differ enough to
+     * show it (on Android 11; on 15 it was never seen), and it takes minutes.
+     */
+    @Test
+    fun whatIsOnTheScreenIsOneDrawing() {
+        assumeTrue(look == "largest")
+        val manager = AppWidgetManager.getInstance(app)
+        val provider = ComponentName(app, MusterWidgetReceiver::class.java)
+        instrumentation.uiAutomation.executeShellCommand("appwidget grantbind --package ${app.packageName} --user 0").use {
+            android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes()
+        }
+        val mixed = mutableListOf<String>()
+        ActivityScenario.launch(HomeScreenActivity::class.java).use { scenario ->
+            lateinit var host: AppWidgetHost
+            lateinit var view: AppWidgetHostView
+            var id = 0
+            app.show(paired)
+            scenario.onActivity { a ->
+                host = AppWidgetHost(a, 3)
+                host.deleteHost()
+                id = host.allocateAppWidgetId()
+                assertTrue(manager.bindAppWidgetIdIfAllowed(id, provider))
+                WidgetBindings(app).choose(id, "t1")
+                host.startListening()
+                view = host.createView(a, id, manager.getAppWidgetInfo(id))
+                a.root.addView(view)
+            }
+            val big = tabbed.getValue("s21-4x4")
+            size(scenario, view, big)
+            Thread.sleep(3_000)
+            fun hold(state: String) = runBlocking {
+                app.store.update("t1") { states().getValue(state).second }
+                app.widgets.redrawWidgets()
+            }
+            fun now(dp: Pair<Int, Int> = big): String {
+                // The host view puts a margin of its own back when the system hears of the app once more: that is no mixed drawing.
+                for (again in 1..5) {
+                    var margin = 0
+                    scenario.onActivity { margin = view.paddingLeft }
+                    if (margin == 0) break
+                    size(scenario, view, dp)
+                    Thread.sleep(1_500)
+                    settle(scenario, view)
+                }
+                var s = ""
+                scenario.onActivity { s = places(view) }
+                return s
+            }
+            /** What is there once it is quiet; [want] has to be wrong twice, a second apart, to count. */
+            fun check(what: String, want: String, dp: Pair<Int, Int> = big) {
+                settle(scenario, view)
+                if (now(dp) == want) return
+                Thread.sleep(1_000)
+                settle(scenario, view)
+                val had = now(dp)
+                if (had != want) mixed += "$what: '$had' instead of '$want'"
+            }
+
+            // What was done for the widgets of the test before may still take away what is held.
+            for (again in 1..10) {
+                hold("ready")
+                Thread.sleep(3_000)
+                if ("Launch checklist" in now()) break
+            }
+            val calm = WidgetTab.entries.associateWith { t ->
+                runBlocking { app.widgets.showTab(id, t) }
+                Thread.sleep(2_000)
+                settle(scenario, view)
+                now()
+            }
+            assertEquals("every tab looks different: $calm", 5, calm.values.toSet().size)
+            val tabs = WidgetTab.entries
+            // 🔴 By force first: the second change comes while the first drawing is being built.
+            for (skip in 0..1) for (one in tabs) for (two in tabs) {
+                if (one == two) continue
+                runBlocking { app.widgets.showTab(id, tabs.first { it != one && it != two }) }
+                Thread.sleep(1_000)
+                settle(scenario, view)
+                val came = CountDownLatch(1)
+                app.whileDrawing(skip) {
+                    // The drawing stands still until the change is there, waiting for this very thread.
+                    val asked = CountDownLatch(1)
+                    CoroutineScope(Dispatchers.Default).launch { app.widgets.showTab(id, two); asked.countDown() }
+                    asked.await(3, TimeUnit.SECONDS)
+                    Thread.sleep(200)
+                    holdStorage()
+                    came.countDown()
+                }
+                runBlocking { app.widgets.showTab(id, one) }
+                // Glance may draw once only, and then there is no second one to step into.
+                if (!came.await(if (skip == 0) 15 else 2, TimeUnit.SECONDS)) {
+                    assertEquals("nothing was drawn to step into", 1, skip)
+                    runBlocking { app.widgets.showTab(id, two) }
+                }
+                app.goOn()
+                check("${two.key} while ${one.key} is drawn ($skip)", calm.getValue(two))
+            }
+            repeat(PAIRS) { i ->
+                val (one, two) = tabs[i % 5] to tabs[(i * 3 + 2) % 5]
+                // The later one has to come while the earlier one is being drawn, which is at another moment on every machine.
+                val gap = i * 37L % 900
+                runBlocking { app.widgets.showTab(id, one) }
+                Thread.sleep(gap)
+                runBlocking { app.widgets.showTab(id, two) }
+                check("${one.key}, then ${two.key} after $gap ms", calm.getValue(two))
+            }
+
+            // And as it was found: one size after another, where the numbers' lines fit in one plan and not in the other.
+            hold("numbers")
+            val sizes = listOf("landscape-4x1", "2x2-narrow", "4x1", "2x2", "2x1")
+            val still = sizes.associateWith { n ->
+                size(scenario, view, small.getValue(n))
+                Thread.sleep(3_000)
+                settle(scenario, view)
+                now(small.getValue(n))
+            }
+            // 🔴 By force here too: Glance draws the new size, and only then does the app find out what it is.
+            for (from in sizes) for (to in sizes) {
+                if (from == to) continue
+                size(scenario, view, small.getValue(from))
+                Thread.sleep(600)
+                settle(scenario, view)
+                app.slowly = 250
+                app.whileDrawing(0) { holdStorage() }
+                size(scenario, view, small.getValue(to))
+                Thread.sleep(1_200)
+                app.goOn()
+                app.slowly = 0
+                check("$from, then $to slowly", still.getValue(to), small.getValue(to))
+            }
+            repeat(PAIRS) { i ->
+                val n = sizes[i % 5]
+                size(scenario, view, small.getValue(n))
+                Thread.sleep(400)
+                check("resized to $n", still.getValue(n), small.getValue(n))
+            }
+            scenario.onActivity { host.deleteHost() }
+        }
+        File(out, "mixed.txt").writeText(mixed.joinToString("\n"))
+        assertTrue("${mixed.size} drawings of two:\n" + mixed.joinToString("\n"), mixed.isEmpty())
+    }
+
+    /**
+     * Everything that waits for the disk waits until the NEXT drawing begins
+     * (two seconds at most): the layout number of the one that is being built
+     * is not kept before the next change has come.
+     */
+    private fun holdStorage() {
+        val mine = app.drawings.get()
+        val end = SystemClock.elapsedRealtime() + 2_000
+        repeat(64) {
+            CoroutineScope(Dispatchers.IO).launch { while (app.drawings.get() == mine && SystemClock.elapsedRealtime() < end) Thread.sleep(5) }
+        }
+        Thread.sleep(50)
+    }
+
+    /** Every text with the place where it starts, without those of a list, which come when they come, and without how long ago something was. */
+    private fun places(host: View): String = buildString {
+        val zero = IntArray(2).also(host::getLocationInWindow)
+        fun go(x: View) {
+            if (x.visibility != View.VISIBLE || x is AbsListView) return
+            if (x is TextView && x !is android.widget.Chronometer && x.text.isNotEmpty()) {
+                val at = IntArray(2).also(x::getLocationInWindow)
+                append(x.text.replace(Regex("\\p{Cf}"), "").replace(Regex("[0-9]+ (min|h|d)\\b"), "_")).append('@').append(at[0] - zero[0] + if (x.layoutDirection == View.LAYOUT_DIRECTION_RTL) x.width else 0).append(',').append(at[1] - zero[1]).append('|')
+            }
+            if (x is ViewGroup) for (i in 0 until x.childCount) go(x.getChildAt(i))
+        }
+        go(host)
     }
 
     /** A finger on the tab [name]: down and up in the middle of its fifth of the row, as far as the system is concerned a real one. */

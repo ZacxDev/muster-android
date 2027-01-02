@@ -18,6 +18,7 @@ import androidx.glance.GlanceId
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.LocalAppWidgetOptions
 import androidx.glance.appwidget.PreviewSizeMode
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.provideContent
@@ -44,7 +45,10 @@ class MusterWidget : GlanceAppWidget(errorUiLayout = R.layout.widget_error) {
         // Glance does not run this function again while its session lives, so the content follows the changes itself.
         val views = center.views(appWidgetId)
         provideContent {
-            val v by views.collectAsState(first)
+            val held by views.collectAsState(first)
+            // Up to Android 12 Glance draws a new size by itself: that one drawing has it from here, and needs no second.
+            val sizes = if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.S) center.bindings.sizes(LocalAppWidgetOptions.current) else emptyList()
+            val v = if (sizes.isEmpty()) held else held.copy(sizes = sizes)
             WidgetContent(v, RealActions(context, v.tenant, v.server, appWidgetId, center::openIntent))
         }
     }

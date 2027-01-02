@@ -78,11 +78,11 @@ adb shell settings put global hide_error_dialogs 1
 
 failed=0
 for look in "$@"; do
-  night=no font=1.0 locale=en-US
+  night=no font=1.0 locale=en-US hours=12
   case $look in
-    light) ;;
+    light) hours=24 ;;
     dark) night=yes ;;
-    large) font=1.3 ;;
+    large) font=1.3 hours=24 ;;
     largest) font=2.0 ;;
     rtl) locale=ar ;;
     *) echo "widget-screens: unknown look $look" >&2; exit 2 ;;
@@ -90,6 +90,8 @@ for look in "$@"; do
   back || true
   adb shell cmd uimode night "$night" >/dev/null
   adb shell settings put system font_scale "$font"
+  # The phone's own choice; 12 hours is the wider one.
+  adb shell settings put system time_12_24 "$hours"
   # Only Android 13 and later can give one app its own language.
   if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" -ge 33 ]; then
     adb shell cmd locale set-app-locales "$pkg" --user 0 --locales "$locale"

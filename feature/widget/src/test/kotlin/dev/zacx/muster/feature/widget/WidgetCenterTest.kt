@@ -20,9 +20,11 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -517,6 +519,29 @@ class WidgetCenterTest {
         center.showTab(9, WidgetTab.ASKS)
         assertEquals(1, drawn.size)
         assertEquals(WidgetTab.OVERVIEW, center.bindings.tab(9))
+    }
+
+    /** 🔴 No change is handed to the drawing while the one before is being drawn, and what came meanwhile comes once, as it is by then. */
+    @Test
+    fun changesAreDrawnOneAfterTheOther() = runBlocking {
+        placed()
+        center.refresh("t1")
+        val got = CopyOnWriteArrayList<WidgetTab>()
+        hold = CompletableDeferred()
+        paused.clear()
+        val drawing = launch(Dispatchers.Default) { center.views(1).collect { got += it.tab } }
+        suspend fun until(f: () -> Boolean) = withTimeout(10_000) { while (!f()) delay(5) }
+        until { paused.isNotEmpty() }
+        assertEquals(listOf(WidgetTab.OVERVIEW), got)
+        center.showTab(1, WidgetTab.CHIEF)
+        center.showTab(1, WidgetTab.ASKS)
+        delay(200)
+        assertEquals("still being drawn", listOf(WidgetTab.OVERVIEW), got)
+        hold!!.complete(Unit)
+        until { got.size > 1 }
+        assertEquals(listOf(WidgetTab.OVERVIEW, WidgetTab.ASKS), got)
+        assertEquals(listOf(WidgetCenter.DRAWING_MS, WidgetCenter.KEEPING_MS), paused.take(2))
+        drawing.cancelAndJoin()
     }
 
     /** After a resize ONE side draws: Glance itself up to Android 12, the app after it. Two at once mix their words up. */
