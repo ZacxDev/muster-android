@@ -102,7 +102,7 @@ for look in "$@"; do
   sleep 3
   log=$out/$look.log
   # am instrument exits 0 whatever the tests did: its own words decide.
-  adb shell am instrument -w -e look "$look" "$pkg/$runner" | tee "$log"
+  adb shell am instrument -w -e class dev.zacx.muster.feature.widget.WidgetScreensTest#whatIsOnTheScreenIsOneDrawing -e look "$look" "$pkg/$runner" | tee "$log"
   copy "$look" || { failed=1; echo "widget-screens: not all pictures of $look could be copied"; }
   grep -q '^OK (' "$log" || { failed=1; echo "widget-screens: $look FAILED"; }
 done

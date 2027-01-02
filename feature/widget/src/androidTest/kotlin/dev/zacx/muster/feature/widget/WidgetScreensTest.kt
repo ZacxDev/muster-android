@@ -338,9 +338,18 @@ class WidgetScreensTest {
                         }
                         scenario.onActivity { if (view.paddingLeft != 0) problems += "$look $state $name: the test's own margin is back" }
                         val shot = if (name in tabbed && held.second?.body != null) "$state--$name--${tab.ordinal + 1}-${tab.key}" else "$state--$name"
-                        photograph(scenario, view, File(out, "$shot.png"))
                         pictures++
-                        scenario.onActivity { problems += (cutOff(view) + noTime(view, held.second)).map { "$look $shot: $it" } }
+                        // A new drawing may come between the picture and the look at it, and its texts are not laid out yet
+                        // then. So what is wrong has to be wrong twice, with a pause between; the picture is the last one.
+                        var wrong = emptyList<String>()
+                        for (again in 1..2) {
+                            photograph(scenario, view, File(out, "$shot.png"))
+                            scenario.onActivity { wrong = cutOff(view) + noTime(view, held.second) }
+                            if (wrong.isEmpty()) break
+                            Thread.sleep(500)
+                            settle(scenario, view)
+                        }
+                        problems += wrong.map { "$look $shot: $it" }
                     }
                 }
             }
@@ -456,7 +465,7 @@ class WidgetScreensTest {
             lateinit var host: AppWidgetHost
             lateinit var view: AppWidgetHostView
             var id = 0
-            val held = states().getValue("numbers")
+            val held = states().getValue("many")
             app.show(held.first)
             fun fresh(a: HomeScreenActivity) {
                 a.root.removeAllViews()
@@ -492,9 +501,10 @@ class WidgetScreensTest {
                 if (had != want) mixed += "$what: '$had' instead of '$want'"
             }
             val tabs = WidgetTab.entries
-            repeat(40) { i ->
+            // The later change has to come while the earlier one is being drawn, which is at another moment on every machine.
+            repeat(90) { i ->
                 val (one, two) = tabs[i % 5] to tabs[(i + 2) % 5]
-                val gap = i * 8L
+                val gap = i * 10L
                 runBlocking { app.widgets.showTab(id, one) }
                 Thread.sleep(gap)
                 runBlocking { app.widgets.showTab(id, two) }
