@@ -88,6 +88,9 @@ internal object Sizes {
     const val BAR_PAD = 4f
     const val RULE = 1f
 
+    /** More room over the icons than under the names: a launcher rounds the corners they stand between. */
+    const val BAR_TOP = 4f
+
     /** Free under everything in a widget with tabs: the card's round corners. */
     const val BOTTOM = 4f
 
@@ -168,6 +171,9 @@ internal data class WidgetPlan(
 
         /** Kept free at the bottom of a real size, dp. A list gets it back: it is where the list ends that must be right. */
         private const val RESERVE = 6f
+
+        /** The row of tabs is this much higher where there is a heading too, dp. */
+        private const val BAR_MORE = 4f
 
         /** From this height on a widget says more about its questions, not only about more of them. */
         private const val TALL_FROM = 400f
@@ -272,10 +278,11 @@ internal data class WidgetPlan(
             val cell = (w - 2 * Sizes.BAR_PAD) / WidgetTab.entries.size
             val label = listOf(Sizes.SMALL, Sizes.BADGE).firstOrNull { sp -> WidgetTab.entries.all { fit.width(words.tab(it), sp, bold = true) <= cell - 4 } } ?: 0f
             // With very large text a count is higher than the icon beside it.
-            val bar = maxOf(Sizes.TOUCH, maxOf(Sizes.ICON, fit.line(Sizes.BADGE) + 2f) + fit.line(maxOf(label, Sizes.BADGE)) + 8f)
-            val over = h - bar - Sizes.RULE - Sizes.BOTTOM
+            val low = maxOf(Sizes.TOUCH, maxOf(Sizes.ICON, fit.line(Sizes.BADGE) + 2f) + fit.line(maxOf(label, Sizes.BADGE)) + 4f) + Sizes.BAR_TOP
             val head = maxOf(Sizes.TOUCH, fit.line(Sizes.BODY) + fit.line(Sizes.SMALL) + 8f)
-            val full = over - head >= 3 * row(fit, true)
+            val full = h - low - BAR_MORE - Sizes.RULE - Sizes.BOTTOM - head >= 3 * row(fit, true)
+            val bar = if (full) low + BAR_MORE else low
+            val over = h - bar - Sizes.RULE - Sizes.BOTTOM
             val body = over - if (full) head else foot(fit)
             val base = WidgetPlan(
                 Shape.TABS, bar = bar, label = label, head = if (full) head else 0f, body = body, list = body, twoLine = body >= row(fit, true),

@@ -418,7 +418,7 @@ class WidgetContentTest {
             val buttons = n.any { it.tag() == Tags.ANSWER }
             assertEquals("$h $font: $note", buttons, "ap" in note!! && "gain" in note)
             if (buttons && note == "Not sent. Tap again.") short++
-            if (font == 1f && h >= 320) assertTrue("$h", buttons)
+            if (font == 1f && h >= 330) assertTrue("$h", buttons)
         }
         assertTrue(short > 0)
     }
@@ -595,8 +595,25 @@ class WidgetContentTest {
             val lines = n.filter { it.tag()?.startsWith(Tags.LINE) == true }
             assertEquals("$w x $h", listOf("asks", "sessions", "chief", "pages").map { Tags.LINE + it }, lines.map { it.tag() })
             for (e in lines) assertEquals(e.tag(), Tags.LINE + (e.action() as RunCallbackAction).parameters[TabCallback.TAB])
-            assertTrue("$w x $h: ${n.texts()}", n.texts().containsAll(listOf("2 need you", "5 working", "7 in flight", "Launch checklist")))
+            assertTrue("$w x $h: ${n.texts()}", n.texts().containsAll(listOf("2 need you", "5 working", "Launch checklist")) && n.texts().any { it.endsWith("7 in flight") })
         }
+    }
+
+    /** Each line says what it is about, and a tab says a thing once: in its heading, or under it. */
+    @Test
+    fun nothingIsUnnamedAndNothingIsSaidTwice() {
+        for (h in listOf(208, 323, 439)) {
+            val t = real("ready", 375, h, tab = WidgetTab.OVERVIEW).texts()
+            assertTrue("$h: $t", "Chief: 7 in flight" in t && "Latest page · 5 min" in t)
+        }
+        for (h in listOf(323, 439)) for (name in listOf("clear", "numbers-only", "areas-empty", "clear-nobody-working", "clear-old", "areas-unknown", "older-server")) for (tab in WidgetTab.entries - WidgetTab.OVERVIEW) {
+            val t = real(name, 375, h, tab = tab).texts()
+            val own = t - WidgetTab.entries.map { words().tab(it) }.toSet()
+            val sentences = own.filter { ' ' in it }
+            assertEquals("$name $tab $h: $t", sentences.distinct(), sentences)
+        }
+        assertTrue("Nothing needs you" in real("clear", 375, 323).texts())
+        assertTrue("Your chief has nothing in flight." in real("areas-empty", 375, 323, tab = WidgetTab.CHIEF).texts())
     }
 
     /** 🔴 A server that does not know these parts: its tabs say that it needs an update, and nothing that sounds like "none". */

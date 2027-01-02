@@ -508,7 +508,7 @@ private fun TabButton(s: Scene, t: WidgetTab, modifier: GlanceModifier) {
         modifier.spokenToo(s.words.tabSpoken(s.v, t), Tags.TAB + t.key).onTap(s.act.tab(t)),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(GlanceModifier.fillMaxWidth().defaultWeight(), contentAlignment = Alignment.Center) {
+        Box(GlanceModifier.fillMaxWidth().defaultWeight().padding(top = Sizes.BAR_TOP.dp), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(icon(t), colour)
@@ -540,9 +540,9 @@ private fun Badge(n: String, alert: Boolean) =
 @Composable
 private fun Head(s: Scene) {
     val t = s.v.tab
-    val new = s.v.canMessage && !s.plan.newTask
-    val room = s.plan.size.width.value - Sizes.PAD - (if (new) 2 else 1) * Sizes.TOUCH
-    val title = s.words.title(s.v, t) { s.onOneLine(it, Sizes.BODY, within = room - CHEVRON, bold = true) }
+    val new = newTaskInHead(s)
+    val room = headRoom(s)
+    val title = heading(s)
     Row(GlanceModifier.fillMaxWidth().height(s.plan.head.dp).padding(start = Sizes.PAD.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(
             GlanceModifier.defaultWeight().fillMaxHeight().tag(Tags.HEAD).onTap(s.act.open(s.list(t))),
@@ -565,6 +565,13 @@ private fun Head(s: Scene) {
 }
 
 private const val CHEVRON = 16f
+
+private fun newTaskInHead(s: Scene) = s.v.canMessage && !s.plan.newTask
+
+/** The heading's words have what its buttons leave. */
+private fun headRoom(s: Scene) = s.plan.size.width.value - Sizes.PAD - (if (newTaskInHead(s)) 2 else 1) * Sizes.TOUCH
+
+private fun heading(s: Scene): String = s.words.title(s.v, s.v.tab) { s.onOneLine(it, Sizes.BODY, within = headRoom(s) - CHEVRON, bold = true) }
 
 @Composable
 private fun IconButton(@DrawableRes id: Int, colour: ColorProvider, says: String, tag: String, action: Action?) =
@@ -778,7 +785,9 @@ private fun items(s: Scene): List<Item> {
     // Two cells high there are two rows in view: they are for the work. (The overview says it there.)
     if (message != null && s.plan.head > 0f) out += message
     out += rows
-    if (rows.isEmpty() && !(t == WidgetTab.ASKS && s.plan.panel)) out += said(s, s.words.empty(s.v, t))
+    // Once: not again under a heading that says it.
+    val why = s.words.empty(s.v, t)
+    if (rows.isEmpty() && !(t == WidgetTab.ASKS && s.plan.panel) && (s.plan.head == 0f || why != heading(s))) out += said(s, why)
     val n = s.v.count(t)
     val listed = rows.size + if (t == WidgetTab.ASKS && s.plan.panel) 1 else 0
     when {

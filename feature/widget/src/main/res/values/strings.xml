@@ -21,6 +21,9 @@
 
     <!-- What a tab holds. -->
     <string name="widget_in_flight">in flight</string>
+    <string name="widget_chief_has">Chief: %1$s</string>
+    <string name="widget_latest_page">Latest page · %1$s</string>
+    <string name="widget_latest_page_alone">Latest page</string>
     <plurals name="widget_pages_count">
         <item quantity="one">%1$d page</item>
         <item quantity="other">%1$d pages</item>
@@ -135,8 +138,12 @@
     <string name="widget_app_too_old_short">Update app</string>
     <string name="widget_error">The widget could not be drawn. Open muster.</string>
 
-    <!-- Choosing the server. -->
-    <string name="widget_config_title">Which server should this widget show?</string>
+    <!-- Choosing the server and the first tab. -->
+    <string name="widget_config_title">Your muster widget</string>
+    <string name="widget_config_server">Which server should it show?</string>
+    <string name="widget_config_tab">Which tab should it open on?</string>
+    <string name="widget_config_tab_hint">A widget two cells high and four wide, or larger, has tabs. You can change the tab on the widget at any time.</string>
+    <string name="widget_config_done">Done</string>
     <string name="widget_config_not_paired">Not paired on this phone yet</string>
 
     <!-- New task. -->

@@ -156,7 +156,7 @@ internal class WidgetWords(phone: Context) {
             WidgetTab.ASKS -> if (v.headline == WidgetView.Headline.Unknown) emptyList() else listOf(headline(v), headline(v, short = true))
             WidgetTab.SESSIONS -> counted(v, t)?.let { all -> listOf(all, all.substringBefore(" · ")) }.orEmpty()
             else -> listOfNotNull(counted(v, t))
-        }
+        }.let { if (t != WidgetTab.ASKS && v.count(t) == 0 && !v.uncertain) listOf(empty(v, t)) else it }
         return ways.firstOrNull(fits) ?: if (t == WidgetTab.OVERVIEW) ways.last() else tab(t)
     }
 

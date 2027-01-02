@@ -31,6 +31,8 @@ read in full, and only all of its options together. One button stands out at mos
 - **Each row opens exactly its own thing**, by the path the server gave it, and
   every row is at least 48 dp high. A tap beside the rows opens the whole list.
   No tap only brings up what the app showed last.
+- **The first tab** is chosen when the widget is placed, with the server if there
+  are several, and can be changed there later (hold the widget, then its settings).
 - **Changing the tab** draws what the phone already has. It asks no server
   anything. Each placed widget is on its own tab, and stays there through a
   restart of the launcher or the phone and an update of the app.
@@ -59,11 +61,18 @@ Nothing that a widget can be built of takes a sideways swipe:
 
 So the tabs are large taps over the whole width.
 
-**On a Samsung phone there is a way to swipe that is the launcher's own:** a
+**On a Samsung phone the launcher itself may give the swipe**, with a
 [stack of widgets](https://www.samsung.com/us/support/answer/ANS10000945/), which
-is swiped left and right. Place this widget several times at one size, put each on
-another tab, then hold one and choose "Create stack". Each keeps its own tab.
-Samsung's page does not say whether it stacks every app's widgets: try it.
+Samsung says is swiped left and right:
+
+1. Place the widget. Its first screen asks which tab it opens on: choose one.
+2. Hold the widget, tap "Create stack", and add the muster widget again, once for
+   each tab you want, each with another tab chosen.
+
+Each widget in the stack keeps its own tab.
+⚠ **Not confirmed on a phone yet.** Samsung's page does not say whether widgets of
+other makers' apps can be stacked, or whether the first screen is shown for one
+that is added to a stack. If it is not, tap the tab on the widget instead.
 
 ## Its look
 

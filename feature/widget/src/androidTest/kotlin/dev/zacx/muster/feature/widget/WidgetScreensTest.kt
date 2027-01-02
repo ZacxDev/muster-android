@@ -372,7 +372,6 @@ class WidgetScreensTest {
             val bindings = WidgetBindings(app)
             val held = states().getValue("many")
             app.show(held.first)
-            runBlocking { app.store.update("t1") { held.second } }
             scenario.onActivity { a ->
                 host = AppWidgetHost(a, 2)
                 host.deleteHost()
@@ -382,12 +381,17 @@ class WidgetScreensTest {
                 a.root.addView(view)
             }
             size(scenario, view, tabbed.getValue("s21-4x3"))
-            runBlocking { app.widgets.redrawWidgets() }
+            // What was done for the widgets of the test before is over: until then nothing is held of a server that no widget shows.
+            Thread.sleep(3_000)
+            runBlocking {
+                app.store.update("t1") { held.second }
+                app.widgets.redrawWidgets()
+            }
             val until = System.currentTimeMillis() + 30_000
             while (tab(scenario, view, "Sessions") == null && System.currentTimeMillis() < until) Thread.sleep(200)
             settle(scenario, view)
             for (name in listOf("Sessions", "Chief", "Pages", "Asks", "Overview", "Sessions")) {
-                val target = checkNotNull(tab(scenario, view, name)) { "no tab $name" }
+                val target = checkNotNull(tab(scenario, view, name)) { "no tab $name in ${words(view)}" }
                 took += name + " " + changed(scenario, view, name, problems) { scenario.onActivity { target.performClick() } } + " ms"
                 settle(scenario, view)
                 scenario.onActivity {
@@ -403,6 +407,14 @@ class WidgetScreensTest {
                 assertEquals(name.lowercase(), bindings.tab(ids[0]).key)
                 assertEquals("the widget beside it", WidgetTab.OVERVIEW, bindings.tab(ids[1]))
             }
+            // What a launcher opens when the widget is placed.
+            app.startActivity(
+                Intent(app, WidgetConfigActivity::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, ids[0]).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+            Thread.sleep(4_000)
+            File(out, "config.png").outputStream().use { instrumentation.uiAutomation.takeScreenshot().compress(Bitmap.CompressFormat.PNG, 100, it) }
+            instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+            Thread.sleep(1_000)
             scenario.onActivity { host.deleteHost() }
         }
         File(out, "tab-times.txt").writeText(took.joinToString("\n"))

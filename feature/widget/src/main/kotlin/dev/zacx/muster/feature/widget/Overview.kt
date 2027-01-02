@@ -50,13 +50,14 @@ internal object Overview {
         val a = sum.chiefWork as? PhoneSummary.Area.Known ?: return missing(WidgetTab.CHIEF, sum.chiefWork, words, fits)
         val news = sum.chief?.unread?.takeIf { it > 0 }?.let(words::messages)
         val n = a.total?.takeIf { it > 0 || !v.uncertain }
-        return line(WidgetTab.CHIEF, listOf(words.named(n, R.string.widget_in_flight)), news ?: a.items.firstOrNull()?.title.orEmpty(), words, fits)
+        val count = words.named(n, R.string.widget_in_flight)
+        return line(WidgetTab.CHIEF, listOf(words.text(R.string.widget_chief_has, count), count), news ?: a.items.firstOrNull()?.title.orEmpty(), words, fits)
     }
 
     private fun pages(v: WidgetView, sum: PhoneSummary, words: WidgetWords, fits: (String) -> Boolean): Line {
         val a = sum.pages as? PhoneSummary.Area.Known ?: return missing(WidgetTab.PAGES, sum.pages, words, fits)
         val p = a.items.firstOrNull() ?: return line(WidgetTab.PAGES, listOf(words.empty(v, WidgetTab.PAGES), words.tab(WidgetTab.PAGES)), "", words, fits)
-        val at = p.updatedAt?.let { words.updated((v.now - v.local(it)).coerceAtLeast(0)) }.orEmpty()
+        val at = p.updatedAt?.let { words.text(R.string.widget_latest_page, words.ago((v.now - v.local(it)).coerceAtLeast(0))) } ?: words.text(R.string.widget_latest_page_alone)
         return Line(WidgetTab.PAGES, p.title, at, listOf(words.tab(WidgetTab.PAGES), p.title, at).filter { it.isNotEmpty() }.joinToString(", "), cuts = true)
     }
 

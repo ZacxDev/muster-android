@@ -8,7 +8,6 @@ import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -53,7 +52,7 @@ import java.util.UUID
 /**
  * Type a task (or speak it, with the keyboard's own dictation) and send it to
  * the chief of ONE server. Send opens the step-up screen: nothing leaves the
- * phone before the fingerprint, and the signature covers the exact text. What
+ * phone before the confirmation, and the signature covers the exact text. What
  * was typed stays until muster has it.
  */
 class NewTaskActivity : ComponentActivity() {
@@ -65,7 +64,7 @@ class NewTaskActivity : ComponentActivity() {
     private var problem by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge() // the bars' icons follow light or dark, as WidgetTheme does
+        overWidgetTheme()
         super.onCreate(savedInstanceState)
         // What is typed is for the chief only: not for a screenshot, or the picture in Recents.
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)

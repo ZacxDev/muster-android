@@ -48,6 +48,10 @@ dependencies {
     testImplementation(libs.androidx.work.testing)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.okhttp.mockwebserver)
+    // The configuration screen (testDebug: the manifest entry it needs is in the debug build only).
+    testDebugImplementation(platform(libs.compose.bom))
+    testDebugImplementation(libs.compose.ui.test.junit4)
+    debugImplementation(libs.compose.ui.test.manifest)
 
     // The emulator job (.github/workflows/ci.yml, "widget"): the real widget in
     // a real host, at every size, with its screenshots.
