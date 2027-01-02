@@ -58,6 +58,7 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 private val SDK = android.os.Build.VERSION.SDK_INT
 
@@ -82,14 +83,18 @@ class WidgetTestApp : Application(), WidgetHost, StepUpHost {
     @Volatile private var skip = 0
     private var inside = false
 
+    /** How many drawings have begun. */
+    val drawings = AtomicInteger()
+
     /** Glance asks for this whenever it builds a layout for the launcher, which makes it the moment for [whileDrawing]. */
     override fun getPackageName(): String {
-        val f = stepIn
-        if (f != null && Looper.myLooper() == Looper.getMainLooper() && !inside && Throwable().stackTrace.any { it.methodName.startsWith("translateComposition") }) {
+        if (Looper.myLooper() == Looper.getMainLooper() && !inside && Throwable().stackTrace.any { it.methodName.startsWith("translateComposition") }) {
             // One drawing is built without a pause on this thread, and asks many times.
             inside = true
             Handler(Looper.getMainLooper()).post { inside = false }
-            if (skip-- <= 0) {
+            drawings.incrementAndGet()
+            val f = stepIn
+            if (f != null && skip-- <= 0) {
                 stepIn = null
                 f()
             }
@@ -514,7 +519,16 @@ class WidgetScreensTest {
                 app.store.update("t1") { states().getValue(state).second }
                 app.widgets.redrawWidgets()
             }
-            fun now(): String {
+            fun now(dp: Pair<Int, Int> = big): String {
+                // The host view puts a margin of its own back when the system hears of the app once more: that is no mixed drawing.
+                for (again in 1..5) {
+                    var margin = 0
+                    scenario.onActivity { margin = view.paddingLeft }
+                    if (margin == 0) break
+                    size(scenario, view, dp)
+                    Thread.sleep(1_500)
+                    settle(scenario, view)
+                }
                 var s = ""
                 scenario.onActivity { s = places(view) }
                 return s
@@ -522,14 +536,10 @@ class WidgetScreensTest {
             /** What is there once it is quiet; [want] has to be wrong twice, a second apart, to count. */
             fun check(what: String, want: String, dp: Pair<Int, Int> = big) {
                 settle(scenario, view)
-                if (now() == want) return
-                // The host view puts a margin of its own back when the system hears of the app once more: that is no mixed drawing.
-                var margin = 0
-                scenario.onActivity { margin = view.paddingLeft }
-                if (margin != 0) size(scenario, view, dp)
+                if (now(dp) == want) return
                 Thread.sleep(1_000)
                 settle(scenario, view)
-                val had = now()
+                val had = now(dp)
                 if (had != want) mixed += "$what: '$had' instead of '$want'"
             }
 
@@ -545,7 +555,7 @@ class WidgetScreensTest {
                 settle(scenario, view)
                 now()
             }
-            assertEquals("every tab looks different", 5, calm.values.toSet().size)
+            assertEquals("every tab looks different: $calm", 5, calm.values.toSet().size)
             val tabs = WidgetTab.entries
             // 🔴 By force first: the second change comes while the first drawing is being built.
             for (skip in 0..1) for (one in tabs) for (two in tabs) {
@@ -588,7 +598,7 @@ class WidgetScreensTest {
                 size(scenario, view, small.getValue(n))
                 Thread.sleep(3_000)
                 settle(scenario, view)
-                now()
+                now(small.getValue(n))
             }
             // 🔴 By force here too: the first drawing at a new size takes its time, so whatever else a resize sets off comes in the middle of it.
             for (skip in 0..1) for (from in sizes) for (to in sizes) {
@@ -614,14 +624,17 @@ class WidgetScreensTest {
     }
 
     /**
-     * Everything that waits for the disk waits a little longer: the layout
-     * number of the drawing that is being built is then not kept yet when the
-     * next change comes. It lasts less than the pause that the widget makes
-     * between two drawings ([WidgetCenter.views]).
+     * Everything that waits for the disk waits until the NEXT drawing begins
+     * (two seconds at most): the layout number of the one that is being built
+     * is not kept before the next change has come.
      */
     private fun holdStorage() {
-        repeat(64) { CoroutineScope(Dispatchers.IO).launch { Thread.sleep(150) } }
-        Thread.sleep(30)
+        val mine = app.drawings.get()
+        val end = SystemClock.elapsedRealtime() + 2_000
+        repeat(64) {
+            CoroutineScope(Dispatchers.IO).launch { while (app.drawings.get() == mine && SystemClock.elapsedRealtime() < end) Thread.sleep(5) }
+        }
+        Thread.sleep(50)
     }
 
     /** Every text with its place, without those of a list, which come when they come, and without how long ago something was. */
