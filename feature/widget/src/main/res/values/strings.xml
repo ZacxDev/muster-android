@@ -33,8 +33,8 @@
     <string name="widget_see_all">See all %1$d</string>
     <string name="widget_see_all_unknown">See all</string>
     <plurals name="widget_chief_messages">
-        <item quantity="one">%1$d new message from your chief</item>
-        <item quantity="other">%1$d new messages from your chief</item>
+        <item quantity="one">%1$d new message</item>
+        <item quantity="other">%1$d new messages</item>
     </plurals>
 
     <!-- A tab with no rows, and why. 🔴 "Nothing" only when the server said so just now. -->

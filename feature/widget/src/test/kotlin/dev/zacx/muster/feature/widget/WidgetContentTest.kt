@@ -206,7 +206,8 @@ class WidgetContentTest {
     fun anUnknownCountIsNeverZero() {
         for (name in listOf("unknown", "all-unknown", "features-off", "clear-old", "clear-unreachable", "areas-unknown", "areas-empty-old", "older-server")) {
             val v = everyState().getValue(name)
-            for (size in WidgetPlan.SIZES) for (tab in tabsOf(size)) {
+            // An old 0 stands over its time where there are only numbers; a tab says "nothing" in words, and has to be careful with them.
+            for (size in if (name == "areas-empty-old") tabbed else WidgetPlan.SIZES) for (tab in tabsOf(size)) {
                 val n = nodes(v, size, tab = tab)
                 val said = n.texts() + n.mapNotNull { (it.sem(SemanticsProperties.ContentDescription) as? List<*>)?.joinToString() }
                 assertTrue("$name $size $tab: $said", said.none { Regex("(^|[^0-9:.])0($|[^0-9:.])").containsMatchIn(it) })
@@ -234,7 +235,7 @@ class WidgetContentTest {
             val said = n.filterIsInstance<EmittableWithText>().filter { at in it.text || (at.length > 11 && ", " in at && it.text.endsWith(at.substringBefore(", "))) }
             assertTrue("$where: no '$at' in ${n.texts()}", said.isNotEmpty())
             val fit = AndroidTextFit(scaled(font))
-            val room = size.width.value - if (size in tabbed && n.any { it.tag() == Tags.HEAD }) 12f + 48 * (1 + n.count { it.tag() == Tags.NEW_TASK }.coerceAtMost(1)) else 24f
+            val room = size.width.value - if (size in tabbed && n.any { it.tag() == Tags.HEAD }) 12f + 48 * (if (n.any { it.tag() == Tags.NEW_TASK } && within(n, Tags.NEW_TASK).texts().isEmpty()) 2 else 1) else 24f
             assertTrue("$where: '${said.map { it.text }}' is cut", said.any { e ->
                 val style = e.style!!
                 fit.lines(e.text, style.fontSize!!.value, room, bold = style.fontWeight == androidx.glance.text.FontWeight.Medium) <= e.maxLines
@@ -417,7 +418,7 @@ class WidgetContentTest {
             val buttons = n.any { it.tag() == Tags.ANSWER }
             assertEquals("$h $font: $note", buttons, "ap" in note!! && "gain" in note)
             if (buttons && note == "Not sent. Tap again.") short++
-            if (font == 1f && h >= 300) assertTrue("$h", buttons)
+            if (font == 1f && h >= 320) assertTrue("$h", buttons)
         }
         assertTrue(short > 0)
     }

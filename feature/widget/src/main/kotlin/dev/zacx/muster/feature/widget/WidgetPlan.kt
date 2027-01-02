@@ -271,7 +271,8 @@ internal data class WidgetPlan(
         private fun tabs(w: Float, h: Float, v: WidgetView, fit: TextFit, words: WidgetWords): WidgetPlan {
             val cell = (w - 2 * Sizes.BAR_PAD) / WidgetTab.entries.size
             val label = listOf(Sizes.SMALL, Sizes.BADGE).firstOrNull { sp -> WidgetTab.entries.all { fit.width(words.tab(it), sp, bold = true) <= cell - 4 } } ?: 0f
-            val bar = maxOf(Sizes.TOUCH, Sizes.ICON + fit.line(Sizes.SMALL) + 8f)
+            // With very large text a count is higher than the icon beside it.
+            val bar = maxOf(Sizes.TOUCH, maxOf(Sizes.ICON, fit.line(Sizes.BADGE) + 2f) + fit.line(maxOf(label, Sizes.BADGE)) + 8f)
             val over = h - bar - Sizes.RULE - Sizes.BOTTOM
             val head = maxOf(Sizes.TOUCH, fit.line(Sizes.BODY) + fit.line(Sizes.SMALL) + 8f)
             val full = over - head >= 3 * row(fit, true)

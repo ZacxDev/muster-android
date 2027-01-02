@@ -642,15 +642,15 @@ private fun Line(s: Scene, l: Overview.Line, height: Float, room: Float) {
         } else {
             // The one that is somebody's own words gives way: a page's title, or what follows a number.
             val left = room - Sizes.PAD - s.fit.width(if (l.cuts) l.detail else l.lead, if (l.cuts) Sizes.SMALL else Sizes.BODY, bold = !l.cuts)
-            val both = l.detail.isNotEmpty() && left >= LEAST_DETAIL
+            val both = l.detail.isNotEmpty() && left >= s.fit.width(LEAST_DETAIL, Sizes.SMALL)
             Words(l.lead, lead, if (l.cuts || !both) GlanceModifier.defaultWeight() else GlanceModifier, bold = true)
             if (both) Words(l.detail, dim, (if (l.cuts) GlanceModifier else GlanceModifier.defaultWeight()).padding(start = Sizes.PAD.dp), size = Sizes.SMALL)
         }
     }
 }
 
-/** Less than this of a second text beside the first says nothing. */
-private const val LEAST_DETAIL = 56f
+/** With room for less than this, a second text beside the first says nothing. */
+private const val LEAST_DETAIL = "Which header"
 
 // --- the asks -------------------------------------------------------------------------
 
@@ -774,7 +774,9 @@ private fun items(s: Scene): List<Item> {
     }
     val out = mutableListOf<Item>()
     val news = sum.chief?.unread ?: 0
-    if (t == WidgetTab.CHIEF && news > 0) out += link(s, s.words.messages(news), s.list(t), Tags.CHIEF)
+    val message = if (t == WidgetTab.CHIEF && news > 0) link(s, s.words.messages(news), s.list(t), Tags.CHIEF) else null
+    // Two cells high there are two rows in view: they are for the work. (The overview says it there.)
+    if (message != null && s.plan.head > 0f) out += message
     out += rows
     if (rows.isEmpty() && !(t == WidgetTab.ASKS && s.plan.panel)) out += said(s, s.words.empty(s.v, t))
     val n = s.v.count(t)
@@ -786,6 +788,7 @@ private fun items(s: Scene): List<Item> {
         // With no heading over the rows, this is the way to the whole list.
         s.plan.head == 0f && listed > 0 -> out += link(s, s.words.text(R.string.widget_see_all_unknown), s.list(t))
     }
+    if (message != null && s.plan.head == 0f) out += message
     val finished = sum.counts.finished ?: 0
     if (t == WidgetTab.SESSIONS && finished > 0) out += link(s, s.words.named(finished, R.string.widget_finished), s.finished)
     return out
